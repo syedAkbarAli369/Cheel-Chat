@@ -1,0 +1,632 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>CheelChat</title>
+<style>
+  :root{
+    --bg:#080B14;
+    --card:#101522;
+    --card-soft:#0C1120;
+    --border:rgba(255,255,255,0.08);
+    --border-strong:rgba(255,255,255,0.14);
+    --accent:#7C5CFF;
+    --accent-2:#5B8CFF;
+    --text:#F5F7FF;
+    --text-dim:#8F98AD;
+    --text-faint:#5B6478;
+    --success:#3DDC97;
+    --success-bg:rgba(61,220,151,0.10);
+    --success-border:rgba(61,220,151,0.22);
+    --danger:#FF6B6B;
+    --danger-bg:rgba(255,107,107,0.10);
+    --danger-border:rgba(255,107,107,0.22);
+    --radius-lg:16px;
+    --radius-md:12px;
+    --radius-sm:8px;
+  }
+
+  *{ box-sizing:border-box; }
+
+  body{
+    margin:0;
+    width:392px;
+    max-width:420px;
+    min-width:360px;
+    font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+    color:var(--text);
+    background:
+      radial-gradient(circle at 12% -10%, rgba(124,92,255,0.16), transparent 40%),
+      radial-gradient(circle at 100% 10%, rgba(91,140,255,0.10), transparent 38%),
+      var(--bg);
+    -webkit-font-smoothing:antialiased;
+  }
+
+  @media (prefers-reduced-motion: reduce){
+    *,*::before,*::after{ animation-duration:0.001ms !important; transition-duration:0.001ms !important; }
+  }
+
+  .app{
+    padding:18px 18px 16px;
+    animation:appIn 260ms ease both;
+  }
+  @keyframes appIn{
+    from{ opacity:0; transform:translateY(6px); }
+    to{ opacity:1; transform:translateY(0); }
+  }
+
+  /* ---------- Header ---------- */
+  .header{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    margin-bottom:4px;
+  }
+
+  .brand{
+    display:flex;
+    align-items:center;
+    gap:10px;
+  }
+
+  .brand-mark{
+    width:34px;
+    height:34px;
+    border-radius:10px;
+    background:var(--card);
+    border:1px solid var(--border);
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    overflow:hidden;
+    flex-shrink:0;
+  }
+
+  /* Drop a real logo file named logo.png next to popup.html —
+     replace the placeholder span below with:
+     <img src="logo.png" alt="CheelChat logo"> */
+  .brand-mark img{
+    width:100%;
+    height:100%;
+    object-fit:cover;
+    display:block;
+  }
+
+  .brand-mark .fallback-mark{
+    width:16px;
+    height:16px;
+    border-radius:5px;
+    background:linear-gradient(135deg,var(--accent),var(--accent-2));
+  }
+
+  .brand-name{
+    display:flex;
+    align-items:baseline;
+    gap:6px;
+  }
+
+  .brand-name h1{
+    margin:0;
+    font-size:15px;
+    font-weight:650;
+    letter-spacing:-0.2px;
+    color:var(--text);
+  }
+
+  .brand-version{
+    font-size:10px;
+    color:var(--text-faint);
+    font-weight:500;
+  }
+
+  .header-status{
+    display:flex;
+    align-items:center;
+    gap:6px;
+    padding:5px 10px 5px 8px;
+    border-radius:999px;
+    background:var(--card);
+    border:1px solid var(--border);
+    font-size:11px;
+    color:var(--text-dim);
+    font-weight:600;
+    white-space:nowrap;
+  }
+
+  /* JS sets this element's className directly to
+     "status-dot on" / "status-dot off" — both variants
+     are styled here. */
+  .status-dot{
+    width:6px;
+    height:6px;
+    border-radius:50%;
+    background:var(--text-faint);
+    flex-shrink:0;
+  }
+
+  .status-dot.on{
+    background:var(--success);
+    box-shadow:0 0 0 3px var(--success-bg);
+    animation:dotPulse 2.2s ease-in-out infinite;
+  }
+
+  .status-dot.off{
+    background:var(--text-faint);
+    box-shadow:none;
+  }
+
+  @keyframes dotPulse{
+    0%,100%{ opacity:1; }
+    50%{ opacity:0.45; }
+  }
+
+  .subtitle{
+    margin:2px 0 18px;
+    font-size:12px;
+    color:var(--text-dim);
+  }
+
+  /* ---------- Cards ---------- */
+  .card{
+    background:var(--card);
+    border:1px solid var(--border);
+    border-radius:var(--radius-lg);
+    padding:14px;
+    margin-bottom:12px;
+  }
+
+  .card-row{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:10px;
+  }
+
+  .stat{
+    display:flex;
+    flex-direction:column;
+    gap:2px;
+  }
+
+  .stat-label{
+    font-size:11px;
+    color:var(--text-dim);
+    font-weight:500;
+  }
+
+  .stat-value{
+    font-size:13px;
+    font-weight:650;
+    color:var(--text);
+  }
+
+  /* ---------- Toggle button ----------
+     Note: popup.js sets toggleBtn.textContent directly
+     ("▶ Turn ON" / "⏹ Turn OFF") and never toggles a class
+     on this element, so it keeps one consistent look —
+     the statusDot + statusText pill above is what shows
+     on/off state visually. */
+  #toggleBtn{
+    width:auto;
+    padding:9px 16px;
+    border-radius:999px;
+    border:1px solid var(--border-strong);
+    background:rgba(255,255,255,0.03);
+    color:var(--text);
+    font-family:inherit;
+    font-size:12px;
+    font-weight:650;
+    cursor:pointer;
+    transition:transform 140ms ease, background 180ms ease, border-color 180ms ease;
+  }
+
+  #toggleBtn:hover{
+    transform:translateY(-1px);
+    background:rgba(255,255,255,0.06);
+    border-color:var(--border-strong);
+  }
+
+  #toggleBtn:active{
+    transform:translateY(0) scale(0.97);
+  }
+
+  #toggleBtn:focus-visible{
+    outline:2px solid var(--accent-2);
+    outline-offset:2px;
+  }
+
+  /* ---------- Section label ---------- */
+  .section-label{
+    font-size:11px;
+    font-weight:650;
+    color:var(--text-dim);
+    margin:0 0 8px 2px;
+  }
+
+  /* ---------- Search ---------- */
+  .search-wrapper{
+    position:relative;
+    margin-bottom:10px;
+  }
+
+  .search-icon{
+    position:absolute;
+    left:11px;
+    top:50%;
+    transform:translateY(-50%);
+    font-size:12px;
+    opacity:0.55;
+    pointer-events:none;
+  }
+
+  #searchInput{
+    width:100%;
+    padding:10px 12px 10px 32px;
+    border-radius:var(--radius-md);
+    border:1px solid var(--border);
+    outline:none;
+    background:var(--card-soft);
+    color:var(--text);
+    font-family:inherit;
+    font-size:12px;
+    transition:border-color 160ms ease, box-shadow 160ms ease;
+  }
+
+  #searchInput::placeholder{
+    color:var(--text-faint);
+  }
+
+  #searchInput:focus-visible{
+    border-color:var(--accent);
+    box-shadow:0 0 0 3px rgba(124,92,255,0.16);
+  }
+
+  /* ---------- Custom select ---------- */
+  .select-shell{
+    position:relative;
+  }
+
+  select#sessionDropdown{
+    width:100%;
+    appearance:none;
+    -webkit-appearance:none;
+    background:var(--card-soft);
+    border:1px solid var(--border);
+    color:var(--text);
+    font-family:inherit;
+    font-size:12px;
+    font-weight:500;
+    padding:11px 34px 11px 12px;
+    border-radius:var(--radius-md);
+    cursor:pointer;
+    transition:border-color 160ms ease, box-shadow 160ms ease;
+  }
+
+  select#sessionDropdown:hover{
+    border-color:var(--border-strong);
+  }
+
+  select#sessionDropdown:focus-visible{
+    outline:none;
+    border-color:var(--accent);
+    box-shadow:0 0 0 3px rgba(124,92,255,0.16);
+  }
+
+  select#sessionDropdown option{
+    background:#111726;
+    color:var(--text);
+  }
+
+  select#sessionDropdown option:disabled{
+    color:var(--text-faint);
+  }
+
+  .select-arrow{
+    position:absolute;
+    right:13px;
+    top:44%;
+    width:8px;
+    height:8px;
+    border-right:1.5px solid var(--text-dim);
+    border-bottom:1.5px solid var(--text-dim);
+    transform:translateY(-50%) rotate(45deg);
+    pointer-events:none;
+  }
+
+  /* ---------- Selected session preview ---------- */
+  .session-preview{
+    display:none;
+    margin-top:10px;
+    padding:10px 11px;
+    border-radius:var(--radius-sm);
+    background:rgba(124,92,255,0.06);
+    border:1px solid rgba(124,92,255,0.18);
+  }
+
+  .session-preview.show{
+    display:block;
+    animation:previewIn 180ms ease both;
+  }
+
+  @keyframes previewIn{
+    from{ opacity:0; transform:translateY(-3px); }
+    to{ opacity:1; transform:translateY(0); }
+  }
+
+  .preview-eyebrow{
+    font-size:10px;
+    color:var(--text-faint);
+    margin:0 0 3px;
+  }
+
+  #previewTitle{
+    font-size:12.5px;
+    font-weight:650;
+    color:var(--text);
+    white-space:nowrap;
+    overflow:hidden;
+    text-overflow:ellipsis;
+  }
+
+  #previewMeta{
+    margin-top:3px;
+    font-size:11px;
+    color:var(--text-dim);
+  }
+
+  /* ---------- Buttons ---------- */
+  button{
+    font-family:inherit;
+  }
+
+  .btn{
+    width:100%;
+    border:none;
+    border-radius:var(--radius-md);
+    font-size:13px;
+    font-weight:650;
+    cursor:pointer;
+    padding:12px;
+    transition:transform 140ms ease, box-shadow 180ms ease, opacity 140ms ease, background 180ms ease;
+  }
+
+  .btn:focus-visible{
+    outline:2px solid var(--accent-2);
+    outline-offset:2px;
+  }
+
+  .btn:active{
+    transform:scale(0.98);
+  }
+
+  .btn:disabled{
+    cursor:not-allowed;
+    opacity:0.5;
+    transform:none !important;
+  }
+
+  .btn-primary{
+    color:#fff;
+    background:linear-gradient(135deg,var(--accent),var(--accent-2));
+    box-shadow:0 6px 18px rgba(124,92,255,0.28);
+  }
+
+  .btn-primary:hover:not(:disabled){
+    transform:translateY(-1px);
+    box-shadow:0 10px 26px rgba(124,92,255,0.38);
+  }
+
+  .btn-secondary{
+    margin-top:8px;
+    color:var(--text-dim);
+    background:rgba(255,255,255,0.03);
+    border:1px solid var(--border);
+  }
+
+  .btn-secondary:hover:not(:disabled){
+    color:var(--text);
+    background:rgba(255,255,255,0.055);
+    border-color:var(--border-strong);
+  }
+
+  .btn-ghost{
+    color:var(--text-dim);
+    background:transparent;
+    border:1px solid var(--border);
+    font-weight:600;
+    font-size:12px;
+    padding:9px;
+  }
+
+  .btn-ghost:hover:not(:disabled){
+    color:var(--text);
+    border-color:var(--border-strong);
+  }
+
+  .btn-row-note{
+    text-align:center;
+    font-size:10.5px;
+    color:var(--text-faint);
+    margin:6px 0 0;
+  }
+
+  .helper-text{
+    font-size:11px;
+    color:var(--text-dim);
+    line-height:1.5;
+    margin:0 0 10px;
+  }
+
+  /* ---------- Loading ---------- */
+  .loading{
+    display:none;
+    align-items:center;
+    justify-content:center;
+    gap:8px;
+    margin-top:10px;
+    font-size:11.5px;
+    color:var(--text-dim);
+  }
+
+  .loading.show{
+    display:flex;
+    animation:previewIn 160ms ease both;
+  }
+
+  .spinner{
+    width:13px;
+    height:13px;
+    border-radius:50%;
+    border:2px solid rgba(255,255,255,0.12);
+    border-top-color:var(--accent);
+    animation:spin 0.8s linear infinite;
+    flex-shrink:0;
+  }
+
+  @keyframes spin{ to{ transform:rotate(360deg); } }
+
+  /* ---------- Result ----------
+     JS fully replaces className each call:
+     "result" (hidden) or "result show success" / "result show error" */
+  .result{
+    display:none;
+    margin-top:10px;
+    padding:10px 11px;
+    border-radius:var(--radius-sm);
+    font-size:11.5px;
+    line-height:1.5;
+  }
+
+  .result.show{
+    display:block;
+    animation:previewIn 200ms ease both;
+  }
+
+  .result.success{
+    color:var(--success);
+    background:var(--success-bg);
+    border:1px solid var(--success-border);
+  }
+
+  .result.error{
+    color:var(--danger);
+    background:var(--danger-bg);
+    border:1px solid var(--danger-border);
+  }
+
+  /* ---------- Divider ---------- */
+  .divider{
+    height:1px;
+    background:linear-gradient(to right, transparent, var(--border), transparent);
+    margin:14px 0;
+  }
+
+  /* ---------- Footer ---------- */
+  .footer{
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    gap:6px;
+    margin-top:4px;
+    font-size:10px;
+    color:var(--text-faint);
+  }
+
+  .footer .footer-dot{
+    width:3px;
+    height:3px;
+    border-radius:50%;
+    background:var(--text-faint);
+  }
+</style>
+</head>
+<body>
+  <main class="app">
+
+    <!-- HEADER -->
+    <header class="header">
+      <div class="brand">
+        <span class="brand-mark">
+           <img src="./icons/extImage.png" alt="CheelChat logo">
+          <span class="fallback-mark"></span>
+        </span>
+        <div class="brand-name">
+          <h1>CheelChat</h1>
+          <span class="brand-version">v0.5</span>
+        </div>
+      </div>
+
+      <div class="header-status">
+        <span id="statusDot" class="status-dot off"></span>
+        <span id="statusText">OFF</span>
+      </div>
+    </header>
+
+    <p class="subtitle">Recover the context you need.</p>
+
+    <!-- STATUS / CAPTURE CARD -->
+    <section class="card">
+      <div class="card-row">
+        <div class="stat">
+          <span class="stat-label">Messages captured</span>
+          <span class="stat-value" id="msgCount">0 msgs</span>
+        </div>
+        <button id="toggleBtn" type="button">▶ Turn ON</button>
+      </div>
+    </section>
+
+    <!-- SESSION SELECTOR CARD -->
+    <section class="card">
+      <p class="section-label">Choose a previous conversation</p>
+
+      <div class="search-wrapper">
+        <span class="search-icon">🔍</span>
+        <input id="searchInput" type="text" placeholder="Search conversations…" autocomplete="off" />
+      </div>
+
+      <div class="select-shell">
+        <select id="sessionDropdown" aria-label="Select a previous conversation">
+          <option value="">Loading conversations…</option>
+        </select>
+        <span class="select-arrow" aria-hidden="true"></span>
+      </div>
+
+      <div id="sessionPreview" class="session-preview">
+        <p class="preview-eyebrow">Selected conversation</p>
+        <div id="previewTitle"></div>
+        <div id="previewMeta"></div>
+      </div>
+    </section>
+
+    <!-- RECOVER CONTEXT CARD -->
+    <section class="card">
+      <p class="helper-text">Type your question in ChatGPT, then recover relevant context here.</p>
+
+      <button id="recoverBtn" class="btn btn-primary" type="button">✦ Recover Context</button>
+
+      <button id="moreContextBtn" class="btn btn-secondary" type="button">Need More Context</button>
+      <p class="btn-row-note">Retrieve additional context</p>
+
+      <div id="loading" class="loading">
+        <span class="spinner"></span>
+        <span>Searching memory…</span>
+      </div>
+
+      <div id="result" class="result" role="status" aria-live="polite"></div>
+    </section>
+
+    <div class="divider"></div>
+
+    <button id="testBtn" class="btn btn-ghost" type="button">Send Test</button>
+
+    <footer class="footer">
+      <span>CheelChat</span>
+      <span class="footer-dot" aria-hidden="true"></span>
+      <span>v0.5 · Retrieval Ready</span>
+    </footer>
+
+  </main>
+
+  <script src="popup.js"></script>
+</body>
+</html>
