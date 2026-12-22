@@ -2,6 +2,7 @@ from datetime import datetime
 import hashlib
 import json
 import os
+from typing import Optional
 
 import chromadb
 from fastapi import FastAPI
@@ -48,8 +49,12 @@ class ConversationTitleBatch(BaseModel):
 
 
 class RetrieveRequest(BaseModel):
-    session_id: str
-    query: str
+    query: str = ""
+    # None, omitted or [] -> search every indexed conversation.
+    session_ids: Optional[list[str]] = None
+    # Older clients send a single session_id; it is treated as
+    # session_ids=[session_id].
+    session_id: Optional[str] = None
     n_results: int = 3
 
 
@@ -1005,77 +1010,180 @@ async def get_sessions():
 
 
 # ============================================================
-# RETRIEVE
+# RETRIEVE / SEARCH
 # ============================================================
 
-@app.post("/retrieve")
-async def retrieve_context(
-    request: RetrieveRequest
+MAX_RESULTS = 10
+
+NOT_INDEXED_MESSAGE = (
+    "This conversation has not "
+    "been indexed by CheelChat yet."
+)
+
+EMPTY_INDEX_MESSAGE = (
+    "No conversations have been indexed yet. "
+    "Turn capture on and chat for a while first."
+)
+
+
+def _clamp_results(
+    n_results
 ):
 
-    session_id = normalize_session_id(
-        request.session_id
+    try:
+        value = int(n_results)
+    except (TypeError, ValueError):
+        value = 3
+
+    return max(
+        1,
+        min(
+            value,
+            MAX_RESULTS
+        )
     )
 
+
+def _resolve_session_ids(
+    session_ids,
+    session_id
+):
+    """
+    Returns (ids, filtered).
+
+    filtered=False means "search every conversation".
+    filtered=True with an empty list means the caller asked
+    for specific conversations but none of them are valid.
+    """
+
+    raw = []
+
+    if session_ids:
+        raw.extend(session_ids)
+
+    elif session_id:
+        raw.append(session_id)
+
+    if not raw:
+        return [], False
+
+    ids = []
+
+    for item in raw:
+
+        normalized = normalize_session_id(
+            item
+        )
+
+        if (
+            normalized
+            and not is_test_session(normalized)
+            and normalized not in ids
+        ):
+            ids.append(normalized)
+
+    return ids, True
+
+
+def _empty_search_response(
+    query,
+    session_ids,
+    message=""
+):
+
+    response = {
+        "query":
+            query,
+
+        "session_ids":
+            session_ids,
+
+        "results":
+            [],
+
+        "total_found":
+            0
+    }
+
+    if message:
+        response["message"] = message
+
+    return response
+
+
+def semantic_search(
+    query,
+    session_ids=None,
+    n_results=3,
+    session_id=None
+):
+
     query = (
-        request.query or ""
+        query or ""
     ).strip()
 
-
-    if (
-        not session_id
-        or not query
-    ):
-
-        return {
-            "query":
-                query,
-
-            "results":
-                [],
-
-            "total_found":
-                0
-        }
-
-
-    if is_test_session(
+    ids, filtered = _resolve_session_ids(
+        session_ids,
         session_id
-    ):
+    )
 
-        return {
-            "query":
+    if not query:
+
+        return _empty_search_response(
+            query,
+            ids
+        )
+
+    if filtered and not ids:
+
+        return _empty_search_response(
+            query,
+            ids,
+            "None of the selected conversations "
+            "can be searched."
+        )
+
+    try:
+        total_chunks = collection.count()
+    except Exception:
+        total_chunks = 0
+
+    if total_chunks == 0:
+
+        return _empty_search_response(
+            query,
+            ids,
+            EMPTY_INDEX_MESSAGE
+        )
+
+    if filtered:
+
+        indexed = [
+            item
+            for item in ids
+            if _session_has_embeddings(item)
+        ]
+
+        if not indexed:
+
+            return _empty_search_response(
                 query,
-
-            "results":
-                [],
-
-            "total_found":
-                0
-        }
-
-
-    if not _session_has_embeddings(
-        session_id
-    ):
-
-        return {
-            "query":
-                query,
-
-            "results":
-                [],
-
-            "total_found":
-                0,
-
-            "message":
+                ids,
                 (
-                    "This conversation has not "
-                    "been indexed by CheelChat yet."
+                    NOT_INDEXED_MESSAGE
+                    if len(ids) == 1
+                    else
+                    "None of the selected conversations "
+                    "have been indexed yet."
                 )
-        }
+            )
 
+        ids = indexed
+
+    limit = min(
+        _clamp_results(n_results),
+        total_chunks
+    )
 
     query_embedding = (
         embedding_model.encode(
@@ -1083,40 +1191,34 @@ async def retrieve_context(
         ).tolist()
     )
 
+    query_args = {
+        "query_embeddings":
+            [query_embedding],
 
-    limit = max(
-        1,
-        min(
-            int(
-                request.n_results
-            ),
-            10
-        )
-    )
+        "n_results":
+            limit,
 
-
-    try:
-
-        results = collection.query(
-            query_embeddings=[
-                query_embedding
-            ],
-
-            n_results=
-                limit,
-
-            where={
-                "session_id":
-                    session_id
-            },
-
-            include=[
+        "include":
+            [
                 "documents",
                 "metadatas",
                 "distances"
             ]
+    }
+
+    if filtered:
+
+        query_args["where"] = (
+            {"session_id": ids[0]}
+            if len(ids) == 1
+            else
+            {"session_id": {"$in": ids}}
         )
 
+    try:
+        raw = collection.query(
+            **query_args
+        )
 
     except Exception as error:
 
@@ -1125,83 +1227,150 @@ async def retrieve_context(
             error
         )
 
-        return {
-            "query":
-                query,
-
-            "results":
-                [],
-
-            "total_found":
-                0,
-
-            "message":
-                "Retrieval failed."
-        }
-
+        return _empty_search_response(
+            query,
+            ids,
+            "Retrieval failed."
+        )
 
     documents = (
-        results.get(
-            "documents"
-        ) or [[]]
-    )[0]
-
+        raw.get("documents") or [[]]
+    )[0] or []
 
     metadatas = (
-        results.get(
-            "metadatas"
-        ) or [[]]
-    )[0]
-
+        raw.get("metadatas") or [[]]
+    )[0] or []
 
     distances = (
-        results.get(
-            "distances"
-        ) or [[]]
-    )[0]
+        raw.get("distances") or [[]]
+    )[0] or []
 
+    storage = load_storage()
 
-    chunks = []
-
+    results = []
 
     for index, document in enumerate(
         documents
     ):
 
-        chunks.append(
-            {
-                "text":
-                    document,
+        metadata = (
+            metadatas[index]
+            if index < len(metadatas)
+            and metadatas[index]
+            else {}
+        )
 
-                "metadata":
-                    (
-                        metadatas[index]
-                        if index <
-                        len(metadatas)
-                        else {}
+        result_session_id = normalize_session_id(
+            metadata.get(
+                "session_id",
+                ""
+            )
+        )
+
+        session = normalize_session(
+            storage.get(
+                result_session_id
+            )
+        )
+
+        distance = (
+            distances[index]
+            if index < len(distances)
+            else None
+        )
+
+        results.append(
+            {
+                "session_id":
+                    result_session_id,
+
+                "title":
+                    str(
+                        session.get(
+                            "title",
+                            ""
+                        )
+                    ).strip(),
+
+                "platform":
+                    normalize_platform(
+                        metadata.get(
+                            "platform",
+                            ""
+                        ),
+                        result_session_id
                     ),
 
+                "chunk_index":
+                    metadata.get(
+                        "chunk_index"
+                    ),
+
+                "chunk_text":
+                    document or "",
+
                 "distance":
-                    (
-                        distances[index]
-                        if index <
-                        len(distances)
-                        else None
-                    )
+                    distance
             }
         )
 
+    results.sort(
+        key=lambda item: (
+            item["distance"]
+            if item["distance"] is not None
+            else float("inf")
+        )
+    )
 
-    return {
+    results = results[:limit]
+
+    response = {
         "query":
             query,
 
+        "session_ids":
+            ids,
+
         "results":
-            chunks,
+            results,
 
         "total_found":
-            len(chunks)
+            len(results)
     }
+
+    if not results:
+
+        response["message"] = (
+            "No relevant context was found."
+        )
+
+    return response
+
+
+@app.post("/retrieve")
+async def retrieve_context(
+    request: RetrieveRequest
+):
+
+    return semantic_search(
+        request.query,
+        session_ids=request.session_ids,
+        n_results=request.n_results,
+        session_id=request.session_id
+    )
+
+
+@app.get("/search")
+async def search_all(
+    q: str = "",
+    n_results: int = 3
+):
+
+    return semantic_search(
+        q,
+        session_ids=None,
+        n_results=n_results
+    )
 
 
 # ============================================================

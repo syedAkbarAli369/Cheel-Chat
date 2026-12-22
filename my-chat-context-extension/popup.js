@@ -1265,6 +1265,7 @@ document.addEventListener(
 
                     const chunkText =
                         (
+                            chunk.chunk_text ||
                             chunk.text ||
                             chunk.content ||
                             ""

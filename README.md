@@ -88,6 +88,8 @@ python main.py
 
 You should see `Embedding model loaded.` and Uvicorn running on port 8000. Check it at <http://127.0.0.1:8000/>.
 
+To check search without touching your stored data, run `python test_semantic_search.py` from `backend/`. It uses a temporary in-memory collection.
+
 ### 2. Extension
 
 1. Open `chrome://extensions`.
@@ -123,7 +125,8 @@ The backend runs at `http://127.0.0.1:8000`.
 | `POST` | `/ingest` | `{ session_id, role, content, title?, message_key?, platform? }` | `{ status, message_added, message_count, chunk_count, title, platform }` |
 | `POST` | `/sync-titles` | `{ conversations: [{ session_id, title, last_seen?, platform? }] }` | `{ status, received, updated, created }` |
 | `GET` | `/sessions` | – | `{ sessions: [{ session_id, title, timestamp, message_count, platform, has_embeddings }], total }`. Newest first; sessions without a title are hidden. |
-| `POST` | `/retrieve` | `{ session_id, query, n_results = 3 }` (1–10) | `{ query, results: [{ text, metadata, distance }], total_found, message? }` |
+| `POST` | `/retrieve` | `{ query, session_ids?: [str] \| null, n_results = 3 }` (1–10). Omitted, `null` or `[]` searches **all** conversations. The older `{ session_id, query }` form is still accepted. | `{ query, session_ids, results: [{ session_id, title, platform, chunk_index, chunk_text, distance }], total_found, message? }`. Sorted by `distance`, lowest (closest) first. |
+| `GET` | `/search?q=&n_results=3` | – | Same as `/retrieve` across all conversations |
 
 **Platforms and session IDs**
 
@@ -133,6 +136,8 @@ The backend runs at `http://127.0.0.1:8000`.
 | Claude | `claude` | `https://claude.ai/chat/<uuid>` (stored exactly; only query strings and trailing slashes are removed) |
 
 If `platform` is missing, the backend infers it from the `session_id`, defaulting to `chatgpt`.
+
+When nothing has been indexed yet, or none of the requested conversations have stored chunks, `/retrieve` and `/search` return an empty `results` list with a `message` instead of an error.
 
 ---
 
@@ -162,9 +167,10 @@ If `platform` is missing, the backend infers it from the `session_id`, defaultin
 - Local chunking (500 / 50), embedding (`all-MiniLM-L6-v2`) and ChromaDB storage tagged with `platform`
 - Session list with platform filter, title search and a platform badge
 - Recover Context (3 chunks) and Need More Context (6 chunks), injected into the chat input box
+- Semantic search API across all conversations or a chosen set (`POST /retrieve` with `session_ids`, `GET /search`)
 
 ### Not done yet
-- Semantic search across **all** conversations, or several selected ones (retrieval is currently one conversation at a time)
+- Popup UI for searching across all or several conversations (the backend supports it; the popup still searches one conversation at a time)
 - Picking several conversations and choosing individual chunks in the popup
 - Gemini support
 - Clipboard fallback when injection fails
@@ -176,7 +182,6 @@ If `platform` is missing, the backend infers it from the `session_id`, defaultin
 - On Claude the history sync reads only the sidebar entries currently loaded on the page. It doesn't scroll through the full history.
 
 ### Future work
-- Cross-conversation semantic search (`POST /retrieve` with several or all sessions, plus `GET /search`)
 - Multi-chat popup: choose conversations, review chunks, build and preview a structured prompt
 - Gemini (`gemini.google.com`) support
 - Prompt engineering pipeline documentation
@@ -196,8 +201,7 @@ If `platform` is missing, the backend infers it from the `session_id`, defaultin
 |---|---|---|
 | `main` | Stable, working version | Active |
 | `feature/claude-support` | claude.ai capture, injection and platform-aware backend | Merged |
-| `feature/hygiene` | requirements.txt, .gitignore, README, dead-code cleanup | In review |
-| `feature/semantic-search` | Search across all or selected conversations | Planned |
+| `feature/semantic-search` | Search across all or selected conversations | In review |
 | `feature/multi-chat` | Multi-conversation popup and prompt builder | Planned |
 | `feature/gemini-support` | gemini.google.com capture and injection | Planned |
 | `docs/prompt-engineering` | Prompt pipeline documentation | Planned |
@@ -213,6 +217,7 @@ Cheel-Chat/
 ├── backend/
 │   ├── main.py                    FastAPI app (ingest, sessions, retrieve)
 │   ├── check_chroma_sessions.py   Lists sessions stored in ChromaDB
+│   ├── test_semantic_search.py    Search checks on a temporary in-memory collection
 │   └── check_retrieval.py         Prints stored chunks for one session
 └── my-chat-context-extension/
     ├── manifest.json
