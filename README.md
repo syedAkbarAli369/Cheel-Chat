@@ -138,6 +138,8 @@ Current question: <your question>
 
 The match score is `1 - distance / 2`. That's the cosine similarity, because the embeddings are unit length.
 
+For the full pipeline (query vectorization, retrieval, prompt structure, preview, injection, review) and the token-savings figures, see [docs/prompt_engineering.md](docs/prompt_engineering.md).
+
 The popup shows "Indexed" once a conversation has stored chunks. A conversation that appears only through the sidebar list has a title but no messages until you open it with capture on.
 
 ---
@@ -199,7 +201,7 @@ When nothing has been indexed yet, or none of the requested conversations have s
 
 ### Not done yet
 - Picking several conversations and choosing individual chunks in the popup
-- Gemini support
+- Gemini support on `main`. An experimental version is on `feature/gemini-support`; its selectors still need checking on the live site before it is merged.
 - Automatic clipboard fallback when injection fails (Copy in the prompt preview works manually)
 - Detecting "limit reached" messages automatically
 - Download / landing website
@@ -209,8 +211,8 @@ When nothing has been indexed yet, or none of the requested conversations have s
 - On Claude the history sync reads only the sidebar entries currently loaded on the page. It doesn't scroll through the full history.
 
 ### Future work
-- Gemini (`gemini.google.com`) support
-- Prompt engineering pipeline documentation
+- Gemini (`gemini.google.com`) support: verify the fallback selectors on the live site, run the manual checklist from `feature/gemini-support`, then merge
+- Apply the "wait until the reply stops changing" capture to ChatGPT, to fix partial-reply duplicates
 - Export / delete a conversation's stored data from the popup
 
 ---
@@ -228,9 +230,9 @@ When nothing has been indexed yet, or none of the requested conversations have s
 | `main` | Stable, working version | Active |
 | `feature/claude-support` | claude.ai capture, injection and platform-aware backend | Merged |
 | `feature/semantic-search` | Search across all or selected conversations | Merged |
-| `feature/multi-chat` | Multi-conversation popup and prompt builder | In review |
-| `feature/gemini-support` | gemini.google.com capture and injection | Planned |
-| `docs/prompt-engineering` | Prompt pipeline documentation | Planned |
+| `feature/multi-chat` | Multi-conversation popup and prompt builder | Merged |
+| `feature/gemini-support` | gemini.google.com capture and injection (experimental) | Pushed, not merged; needs live testing |
+| `docs/prompt-engineering` | Prompt pipeline documentation | In review |
 
 ---
 
@@ -240,6 +242,8 @@ When nothing has been indexed yet, or none of the requested conversations have s
 Cheel-Chat/
 ├── requirements.txt
 ├── README.md
+├── docs/
+│   └── prompt_engineering.md      Retrieval and prompt-building pipeline
 ├── backend/
 │   ├── main.py                    FastAPI app (ingest, sessions, retrieve)
 │   ├── check_chroma_sessions.py   Lists sessions stored in ChromaDB
