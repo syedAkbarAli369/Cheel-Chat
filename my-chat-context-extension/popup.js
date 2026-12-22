@@ -1528,18 +1528,6 @@ document.addEventListener(
         }
 
 
-        // ====================================================
-        // IMPORTANT:
-        //
-        // THERE IS NO TEST BUTTON ANYMORE.
-        //
-        // We intentionally do not create:
-        //
-        // "Test message from CheelChat"
-        //
-        // ====================================================
-
-
         console.log(
             "CheelChat popup loaded."
         );
