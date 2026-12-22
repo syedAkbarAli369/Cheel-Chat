@@ -24,7 +24,8 @@
 
     const PLATFORM_LABELS = {
         chatgpt: "ChatGPT",
-        claude: "Claude"
+        claude: "Claude",
+        gemini: "Gemini"
     };
 
 
@@ -76,11 +77,23 @@
         }
 
 
-        return String(
-            item?.session_id || ""
-        ).includes("claude.ai/")
-            ? "claude"
-            : "chatgpt";
+        const id =
+            String(
+                item?.session_id || ""
+            );
+
+
+        if (id.includes("claude.ai/")) {
+            return "claude";
+        }
+
+
+        if (id.includes("gemini.google.com/")) {
+            return "gemini";
+        }
+
+
+        return "chatgpt";
     }
 
 
@@ -1084,7 +1097,7 @@
             } else {
 
                 showStatus(
-                    "Could not reach the chat input box. Open a ChatGPT or Claude tab and refresh it, or use Copy.",
+                    "Could not reach the chat input box. Open a ChatGPT, Claude or Gemini tab and refresh it, or use Copy.",
                     "error"
                 );
             }

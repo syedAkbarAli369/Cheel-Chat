@@ -161,6 +161,7 @@ The backend runs at `http://127.0.0.1:8000`.
 |---|---|---|
 | ChatGPT | `chatgpt` | `https://chatgpt.com/c/<id>` (`chat.openai.com` URLs are normalized to this) |
 | Claude | `claude` | `https://claude.ai/chat/<uuid>` (stored exactly; only query strings and trailing slashes are removed) |
+| Gemini (experimental) | `gemini` | `https://gemini.google.com/app/<id>` (a `/u/<n>/` account prefix is removed) |
 
 If `platform` is missing, the backend infers it from the `session_id`, defaulting to `chatgpt`.
 
@@ -181,6 +182,7 @@ When nothing has been indexed yet, or none of the requested conversations have s
 | "Type your question in the chat input box first" | Recover Context uses your typed question as the search query, so type it before clicking. |
 | Context found but not injected | Refresh the chat tab (the content script may be stale after reloading the extension), then try again. |
 | Nothing captured on Claude | The DevTools console logs `No messages matched. DOM sample:` with part of the page HTML. The page layout has probably changed and the selectors in `content.js` need updating. |
+| Nothing captured on Gemini | Gemini support is experimental. The console logs `Gemini: no <kind> matched. DOM sample:` with the first 800 characters of the page area. Use it to update the fallback lists in `content.js` (see below). |
 | `pip install` fails on a very new Python | Some packages may not publish wheels for the newest Python release yet. Use Python 3.11 or 3.12 for the virtual environment. |
 
 ---
@@ -199,17 +201,39 @@ When nothing has been indexed yet, or none of the requested conversations have s
 
 ### Not done yet
 - Picking several conversations and choosing individual chunks in the popup
-- Gemini support
+- Gemini support on `main` (experimental version on `feature/gemini-support`, waiting for live testing)
 - Automatic clipboard fallback when injection fails (Copy in the prompt preview works manually)
 - Detecting "limit reached" messages automatically
 - Download / landing website
+
+### Gemini (experimental, needs manual verification)
+
+Gemini support lives on `feature/gemini-support` and **hasn't been tested on the live site yet**. Its selectors come from ordered fallback lists in `content.js`; the first selector that matches anything is used:
+
+| What | Selectors, in order |
+|---|---|
+| User message | `user-query`, `.query-text`, `.user-query` |
+| Assistant message | `model-response`, `message-content`, `[data-test-id*="model-response"]`, `.model-response-text` |
+| Input box (Quill) | `div.ql-editor[contenteditable="true"]`, `rich-textarea [contenteditable="true"]`, `div[role="textbox"][contenteditable="true"]` |
+| Sidebar chats | `[data-test-id="conversation"]`, title in `.conversation-title`; falls back to the page title |
+
+- Replies are stored only after their text stops changing for 2 seconds.
+- Text is inserted with `execCommand("insertText")`. If that fails, a simulated paste is tried. The editor's text is never set directly, so Quill enables the Send button.
+- All Gemini code is wrapped in try/catch and only runs on gemini.google.com, so failures can't affect ChatGPT or Claude.
+
+**Manual test checklist:**
+1. Capture works for a new chat and for an existing chat.
+2. The reply is stored once, after streaming finishes.
+3. Injected text appears in the input and the Send button becomes active.
+4. The sidebar titles are correct.
+5. The session shows the Gemini badge and filter in the popup.
 
 ### Known issues
 - On ChatGPT a reply can be captured while it is still streaming, which stores a partial copy alongside the final one. Claude capture already waits for replies to finish; the same approach should be applied to ChatGPT.
 - On Claude the history sync reads only the sidebar entries currently loaded on the page. It doesn't scroll through the full history.
 
 ### Future work
-- Gemini (`gemini.google.com`) support
+- Verify the Gemini selectors on the live site and merge `feature/gemini-support`
 - Prompt engineering pipeline documentation
 - Export / delete a conversation's stored data from the popup
 
@@ -228,8 +252,8 @@ When nothing has been indexed yet, or none of the requested conversations have s
 | `main` | Stable, working version | Active |
 | `feature/claude-support` | claude.ai capture, injection and platform-aware backend | Merged |
 | `feature/semantic-search` | Search across all or selected conversations | Merged |
-| `feature/multi-chat` | Multi-conversation popup and prompt builder | In review |
-| `feature/gemini-support` | gemini.google.com capture and injection | Planned |
+| `feature/multi-chat` | Multi-conversation popup and prompt builder | Merged |
+| `feature/gemini-support` | gemini.google.com capture and injection (experimental) | Not merged, needs live testing |
 | `docs/prompt-engineering` | Prompt pipeline documentation | Planned |
 
 ---

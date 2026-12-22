@@ -184,11 +184,16 @@ text_splitter = RecursiveCharacterTextSplitter(
 
 SUPPORTED_PLATFORMS = (
     "chatgpt",
-    "claude"
+    "claude",
+    "gemini"
 )
 
 CLAUDE_CHAT_PREFIX = (
     "https://claude.ai/chat/"
+)
+
+GEMINI_CHAT_PREFIX = (
+    "https://gemini.google.com/app/"
 )
 
 
@@ -208,6 +213,11 @@ def normalize_platform(
         session_id or ""
     ):
         return "claude"
+
+    if "gemini.google.com/" in str(
+        session_id or ""
+    ):
+        return "gemini"
 
     return "chatgpt"
 
@@ -241,6 +251,28 @@ def normalize_session_id(
 
             return (
                 CLAUDE_CHAT_PREFIX
+                + conversation_id
+            )
+
+        return session_id.rstrip("/")
+
+    # Gemini: drop any /u/<n>/ account prefix so one
+    # conversation always has one id.
+    if (
+        "gemini.google.com" in session_id
+        and "/app/" in session_id
+    ):
+
+        conversation_id = (
+            session_id
+            .split("/app/", 1)[1]
+            .strip("/")
+        )
+
+        if conversation_id:
+
+            return (
+                GEMINI_CHAT_PREFIX
                 + conversation_id
             )
 

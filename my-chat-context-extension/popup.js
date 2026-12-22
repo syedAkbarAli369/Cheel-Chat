@@ -100,7 +100,8 @@ document.addEventListener(
 
         const PLATFORM_LABELS = {
             chatgpt: "ChatGPT",
-            claude: "Claude"
+            claude: "Claude",
+            gemini: "Gemini"
         };
 
 
@@ -120,11 +121,23 @@ document.addEventListener(
 
 
             // Older backend responses have no platform field.
-            return String(
-                session?.session_id || ""
-            ).includes("claude.ai/")
-                ? "claude"
-                : "chatgpt";
+            const id =
+                String(
+                    session?.session_id || ""
+                );
+
+
+            if (id.includes("claude.ai/")) {
+                return "claude";
+            }
+
+
+            if (id.includes("gemini.google.com/")) {
+                return "gemini";
+            }
+
+
+            return "chatgpt";
         }
 
 
@@ -572,13 +585,16 @@ document.addEventListener(
 
                     // Platform tag for the second platform;
                     // ChatGPT entries look exactly as before.
+                    const platform =
+                        getSessionPlatform(session);
+
+
                     if (
-                        getSessionPlatform(session) ===
-                        "claude"
+                        platform !== "chatgpt"
                     ) {
 
                         option.textContent +=
-                            "  · Claude";
+                            `  · ${PLATFORM_LABELS[platform]}`;
                     }
 
 

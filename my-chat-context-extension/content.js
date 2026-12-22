@@ -39,6 +39,11 @@ function detectPlatform() {
     }
 
 
+    if (host.includes("gemini.google.com")) {
+        return "gemini";
+    }
+
+
     // chatgpt.com, chat.openai.com and anything else
     // keep the original behaviour.
     return "chatgpt";
@@ -53,6 +58,13 @@ const PLATFORM =
 function isClaudePlatform() {
 
     return PLATFORM === "claude";
+
+}
+
+
+function isGeminiPlatform() {
+
+    return PLATFORM === "gemini";
 
 }
 
@@ -849,6 +861,875 @@ function captureClaudeMessages(
 
 
 // ============================================================
+// THIRD PLATFORM HELPERS (gemini.google.com)
+//
+// Selectors are ordered fallback lists: the first selector
+// that matches anything wins, so nested matches are never
+// counted twice. Every DOM access is wrapped in try/catch and
+// only runs from the third-platform branches, so a layout
+// change here can never affect ChatGPT or the second platform.
+// ============================================================
+
+const GEMINI_CHAT_PREFIX =
+    "https://gemini.google.com/app/";
+
+const GEMINI_USER_SELECTORS = [
+    "user-query",
+    ".query-text",
+    ".user-query"
+];
+
+const GEMINI_ASSISTANT_SELECTORS = [
+    "model-response",
+    "message-content",
+    '[data-test-id*="model-response"]',
+    ".model-response-text"
+];
+
+const GEMINI_INPUT_SELECTORS = [
+    'div.ql-editor[contenteditable="true"]',
+    'rich-textarea [contenteditable="true"]',
+    'div[role="textbox"][contenteditable="true"]'
+];
+
+const GEMINI_SIDEBAR_SELECTOR =
+    '[data-test-id="conversation"]';
+
+const GEMINI_SIDEBAR_TITLE_SELECTOR =
+    ".conversation-title";
+
+// Replies stream in; store one only after its text has
+// stopped changing for this long.
+const GEMINI_STABLE_MS =
+    2000;
+
+const geminiPendingReplies =
+    new Map();
+
+// One DOM sample per kind per page, so the console is not
+// flooded while the observer keeps firing.
+const geminiLoggedSamples =
+    new Set();
+
+let geminiRecheckTimer =
+    null;
+
+
+function resetGeminiCaptureState() {
+
+    geminiPendingReplies.clear();
+
+    geminiLoggedSamples.clear();
+
+
+    if (geminiRecheckTimer) {
+
+        clearTimeout(
+            geminiRecheckTimer
+        );
+
+        geminiRecheckTimer =
+            null;
+
+    }
+
+}
+
+
+function logGeminiDomSample(
+    kind,
+    element
+) {
+
+    try {
+
+        if (
+            geminiLoggedSamples.has(kind)
+        ) {
+            return;
+        }
+
+
+        geminiLoggedSamples.add(
+            kind
+        );
+
+
+        const target =
+            element ||
+            document.querySelector("main") ||
+            document.body;
+
+
+        console.warn(
+            `[CheelChat] Gemini: no ${kind} matched. DOM sample:`,
+            target
+                ? String(target.outerHTML || "").slice(0, 800)
+                : "(no element)"
+        );
+
+    } catch (error) {
+
+        // Logging must never break capture.
+
+    }
+
+}
+
+
+function queryFirstMatching(
+    selectors
+) {
+
+    for (
+        const selector of selectors
+    ) {
+
+        try {
+
+            const elements =
+                document.querySelectorAll(
+                    selector
+                );
+
+
+            if (elements.length > 0) {
+
+                return Array.from(
+                    elements
+                );
+
+            }
+
+        } catch (error) {
+
+            log(
+                "Selector error:",
+                selector,
+                error
+            );
+
+        }
+
+    }
+
+
+    return [];
+
+}
+
+
+function getGeminiConversationIdFromHref(
+    href
+) {
+
+    // Matches /app/<id> and /u/<n>/app/<id>.
+    const match =
+        String(href || "").match(
+            /\/app\/([^/?#]+)/
+        );
+
+
+    return (
+        match &&
+        match[1]
+    ) || "";
+
+}
+
+
+function findGeminiInput() {
+
+    try {
+
+        const editors =
+            queryFirstMatching(
+                GEMINI_INPUT_SELECTORS
+            );
+
+
+        for (
+            const editor of editors
+        ) {
+
+            if (
+                editor.isContentEditable &&
+                isElementVisible(editor)
+            ) {
+                return editor;
+            }
+
+        }
+
+
+        if (
+            editors.length > 0 &&
+            editors[0].isContentEditable
+        ) {
+            return editors[0];
+        }
+
+
+        logGeminiDomSample(
+            "input",
+            document.querySelector("rich-textarea")
+        );
+
+    } catch (error) {
+
+        log(
+            "Gemini input lookup error:",
+            error
+        );
+
+    }
+
+
+    return null;
+
+}
+
+
+function isGenericGeminiTitle(
+    title
+) {
+
+    const value =
+        String(title || "")
+            .trim()
+            .toLowerCase();
+
+
+    return (
+        !value ||
+        value === "gemini" ||
+        value === "google gemini"
+    );
+
+}
+
+
+function getGeminiDocumentTitle() {
+
+    const title =
+        cleanConversationTitle(
+            document.title || ""
+        )
+            .replace(
+                /\s*[-–—|]\s*(Google\s+)?Gemini\s*$/i,
+                ""
+            )
+            .trim();
+
+
+    return isGenericGeminiTitle(title)
+        ? ""
+        : title;
+
+}
+
+
+function getGeminiItemTitle(
+    item
+) {
+
+    if (!item) {
+        return "";
+    }
+
+
+    const titleElement =
+        item.querySelector(
+            GEMINI_SIDEBAR_TITLE_SELECTOR
+        );
+
+
+    const raw =
+        titleElement
+            ? (
+                titleElement.innerText ||
+                titleElement.textContent ||
+                ""
+            )
+            : (
+                item.innerText ||
+                item.textContent ||
+                ""
+            );
+
+
+    const title =
+        String(raw)
+            .split("\n")
+            .map(
+                (line) =>
+                    cleanConversationTitle(line)
+            )
+            .find(Boolean) || "";
+
+
+    return isGenericGeminiTitle(title)
+        ? ""
+        : title;
+
+}
+
+
+function getGeminiItemConversationId(
+    item
+) {
+
+    if (!item) {
+        return "";
+    }
+
+
+    const link =
+        item.matches("a[href]")
+            ? item
+            : (
+                item.querySelector("a[href]") ||
+                item.closest("a[href]")
+            );
+
+
+    return link
+        ? getGeminiConversationIdFromHref(
+            link.getAttribute("href") || ""
+        )
+        : "";
+
+}
+
+
+function getGeminiConversationTitle() {
+
+    try {
+
+        const conversationId =
+            getCurrentConversationId();
+
+
+        if (!conversationId) {
+            return "";
+        }
+
+
+        const items =
+            document.querySelectorAll(
+                GEMINI_SIDEBAR_SELECTOR
+            );
+
+
+        for (
+            const item of items
+        ) {
+
+            if (
+                getGeminiItemConversationId(item) !==
+                conversationId
+            ) {
+                continue;
+            }
+
+
+            const title =
+                getGeminiItemTitle(
+                    item
+                );
+
+
+            if (title) {
+                return title;
+            }
+
+        }
+
+
+        return getGeminiDocumentTitle();
+
+    } catch (error) {
+
+        log(
+            "Gemini title lookup error:",
+            error
+        );
+
+
+        return "";
+
+    }
+
+}
+
+
+function syncGeminiVisibleHistory() {
+
+    try {
+
+        const found =
+            new Map();
+
+
+        const items =
+            document.querySelectorAll(
+                GEMINI_SIDEBAR_SELECTOR
+            );
+
+
+        items.forEach(
+            (item) => {
+
+                const id =
+                    getGeminiItemConversationId(
+                        item
+                    );
+
+
+                if (
+                    !id ||
+                    found.has(id)
+                ) {
+                    return;
+                }
+
+
+                const title =
+                    getGeminiItemTitle(
+                        item
+                    );
+
+
+                if (!title) {
+                    return;
+                }
+
+
+                found.set(
+                    id,
+                    {
+                        conversation_id:
+                            id,
+
+                        session_id:
+                            GEMINI_CHAT_PREFIX + id,
+
+                        title:
+                            title,
+
+                        platform:
+                            "gemini",
+
+                        sidebar_order:
+                            found.size
+                    }
+                );
+
+            }
+        );
+
+
+        if (
+            items.length > 0 &&
+            found.size === 0
+        ) {
+
+            logGeminiDomSample(
+                "sidebar link",
+                items[0]
+            );
+
+        }
+
+
+        const list =
+            Array.from(
+                found.values()
+            );
+
+
+        sendConversationTitles(
+            list
+        );
+
+
+        log(
+            `Gemini sidebar synced: ${list.length} conversations.`
+        );
+
+    } catch (error) {
+
+        console.error(
+            "[CheelChat] Gemini sidebar sync error:",
+            error
+        );
+
+    }
+
+}
+
+
+function readGeminiText(
+    element
+) {
+
+    return String(
+        element?.innerText ||
+        element?.textContent ||
+        ""
+    ).trim();
+
+}
+
+
+function sendGeminiMessage(
+    sessionId,
+    role,
+    index,
+    content
+) {
+
+    const key =
+        `${role}:${index}:${hashText(content)}`;
+
+
+    if (
+        processedMessages.has(key)
+    ) {
+        return false;
+    }
+
+
+    processedMessages.add(
+        key
+    );
+
+
+    sendToBackground(
+        {
+            session_id:
+                sessionId,
+
+            title:
+                getConversationTitle(),
+
+            role:
+                role,
+
+            content:
+                content,
+
+            message_key:
+                key,
+
+            platform:
+                "gemini"
+        }
+    );
+
+
+    return true;
+
+}
+
+
+function scheduleGeminiRecheck() {
+
+    if (geminiRecheckTimer) {
+        return;
+    }
+
+
+    geminiRecheckTimer =
+        setTimeout(
+            () => {
+
+                geminiRecheckTimer =
+                    null;
+
+                captureAllMessages();
+
+            },
+            GEMINI_STABLE_MS + 150
+        );
+
+}
+
+
+function pasteIntoEditor(
+    input,
+    text
+) {
+
+    try {
+
+        const data =
+            new DataTransfer();
+
+
+        data.setData(
+            "text/plain",
+            text
+        );
+
+
+        input.dispatchEvent(
+            new ClipboardEvent(
+                "paste",
+                {
+                    clipboardData:
+                        data,
+
+                    bubbles:
+                        true,
+
+                    cancelable:
+                        true
+                }
+            )
+        );
+
+
+        const probe =
+            String(text || "")
+                .trim()
+                .slice(0, 40);
+
+
+        return (
+            probe.length > 0 &&
+            readInputText(input).includes(probe)
+        );
+
+    } catch (error) {
+
+        log(
+            "Paste fallback failed:",
+            error
+        );
+
+
+        return false;
+
+    }
+
+}
+
+
+function captureGeminiMessages(
+    sessionId
+) {
+
+    try {
+
+        const userElements =
+            queryFirstMatching(
+                GEMINI_USER_SELECTORS
+            );
+
+
+        const assistantElements =
+            queryFirstMatching(
+                GEMINI_ASSISTANT_SELECTORS
+            );
+
+
+        log(
+            `Gemini: found ${userElements.length} user and ${assistantElements.length} assistant messages.`
+        );
+
+
+        if (!userElements.length) {
+
+            logGeminiDomSample(
+                "user message"
+            );
+
+        }
+
+
+        if (
+            userElements.length > 0 &&
+            !assistantElements.length
+        ) {
+
+            logGeminiDomSample(
+                "assistant message"
+            );
+
+        }
+
+
+        let newMessagesFound =
+            0;
+
+
+        userElements.forEach(
+            (
+                element,
+                index
+            ) => {
+
+                try {
+
+                    const content =
+                        readGeminiText(
+                            element
+                        );
+
+
+                    if (
+                        content &&
+                        sendGeminiMessage(
+                            sessionId,
+                            "user",
+                            index,
+                            content
+                        )
+                    ) {
+                        newMessagesFound++;
+                    }
+
+                } catch (error) {
+
+                    log(
+                        "Gemini user message error:",
+                        error
+                    );
+
+                }
+
+            }
+        );
+
+
+        const now =
+            Date.now();
+
+
+        let waiting =
+            false;
+
+
+        assistantElements.forEach(
+            (
+                element,
+                index
+            ) => {
+
+                try {
+
+                    const content =
+                        readGeminiText(
+                            element
+                        );
+
+
+                    if (!content) {
+                        return;
+                    }
+
+
+                    const pending =
+                        geminiPendingReplies.get(
+                            index
+                        );
+
+
+                    if (
+                        !pending ||
+                        pending.text !== content
+                    ) {
+
+                        geminiPendingReplies.set(
+                            index,
+                            {
+                                text:
+                                    content,
+
+                                since:
+                                    now
+                            }
+                        );
+
+
+                        waiting =
+                            true;
+
+
+                        return;
+
+                    }
+
+
+                    if (
+                        now - pending.since <
+                        GEMINI_STABLE_MS
+                    ) {
+
+                        waiting =
+                            true;
+
+
+                        return;
+
+                    }
+
+
+                    if (
+                        sendGeminiMessage(
+                            sessionId,
+                            "assistant",
+                            index,
+                            content
+                        )
+                    ) {
+                        newMessagesFound++;
+                    }
+
+                } catch (error) {
+
+                    log(
+                        "Gemini reply error:",
+                        error
+                    );
+
+                }
+
+            }
+        );
+
+
+        if (waiting) {
+
+            scheduleGeminiRecheck();
+
+        }
+
+
+        if (
+            newMessagesFound > 0
+        ) {
+
+            log(
+                `Gemini: captured ${newMessagesFound} new message(s).`
+            );
+
+        }
+
+    } catch (error) {
+
+        console.error(
+            "[CheelChat] Gemini capture error:",
+            error
+        );
+
+    }
+
+}
+
+
+// ============================================================
 // STORAGE
 // ============================================================
 
@@ -976,6 +1857,19 @@ function findChatInput() {
     }
 
 
+    if (isGeminiPlatform()) {
+
+        const editor =
+            findGeminiInput();
+
+
+        if (editor) {
+            return editor;
+        }
+
+    }
+
+
     // --------------------------------------------------------
     // Preferred ChatGPT textarea
     // --------------------------------------------------------
@@ -1082,6 +1976,15 @@ function getCurrentConversationId() {
     if (isClaudePlatform()) {
 
         return getClaudeConversationIdFromHref(
+            window.location.pathname
+        );
+
+    }
+
+
+    if (isGeminiPlatform()) {
+
+        return getGeminiConversationIdFromHref(
             window.location.pathname
         );
 
@@ -1310,6 +2213,13 @@ function getConversationTitle() {
     }
 
 
+    if (isGeminiPlatform()) {
+
+        return getGeminiConversationTitle();
+
+    }
+
+
     return getSidebarConversationTitle();
 
 }
@@ -1334,6 +2244,16 @@ function getCurrentSessionId() {
 
         return (
             CLAUDE_CHAT_PREFIX +
+            conversationId
+        );
+
+    }
+
+
+    if (isGeminiPlatform()) {
+
+        return (
+            GEMINI_CHAT_PREFIX +
             conversationId
         );
 
@@ -1673,6 +2593,15 @@ async function syncAllChatGPTHistory() {
     if (isClaudePlatform()) {
 
         syncClaudeVisibleHistory();
+
+        return;
+
+    }
+
+
+    if (isGeminiPlatform()) {
+
+        syncGeminiVisibleHistory();
 
         return;
 
@@ -2325,6 +3254,27 @@ function setInputText(
         }
 
 
+        if (
+            !inserted &&
+            isGeminiPlatform()
+        ) {
+
+            // The Quill editor ignores direct text changes, so
+            // hand the text over as a paste instead.
+            inserted =
+                pasteIntoEditor(
+                    input,
+                    text
+                );
+
+
+            if (!inserted) {
+                return false;
+            }
+
+        }
+
+
         if (!inserted) {
 
             input.textContent =
@@ -2686,6 +3636,17 @@ async function captureAllMessages() {
         if (isClaudePlatform()) {
 
             captureClaudeMessages(
+                sessionId
+            );
+
+            return;
+
+        }
+
+
+        if (isGeminiPlatform()) {
+
+            captureGeminiMessages(
                 sessionId
             );
 
@@ -3128,6 +4089,8 @@ setInterval(
             processedMessages.clear();
 
             resetClaudeCaptureState();
+
+            resetGeminiCaptureState();
 
 
             log(
