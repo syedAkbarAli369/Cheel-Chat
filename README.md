@@ -111,6 +111,33 @@ After editing extension files, click the reload icon on the extension card and r
 6. Click **Recover Context**. The relevant chunks and your question replace the text in the input box.
 7. Review the text and send it. If it isn't enough, click **Need More Context** to retrieve 6 chunks instead of 3.
 
+### Search across several chats
+
+The **Search chats by meaning** card at the top of the popup searches many conversations at once.
+
+1. Type what you're looking for and press **Enter** or **Search**. If you leave it empty, the question typed in the chat box is used.
+2. Choose **All chats** (the default) or **Only selected chats**, then tick the chats to include.
+3. Pick how many chunks to fetch: 3, 6 or 10.
+4. Results are grouped by chat, each with its platform badge, a snippet and a match score. Untick any chunk you don't want, and click a snippet to expand it.
+5. **Inject context** puts the ticked chunks and your question straight into the chat box.
+   **Build optimized prompt** shows the same text in an editable preview first, with **Copy** and **Inject**.
+
+The prompt is assembled with plain string formatting, no model calls:
+
+```
+Use the following relevant context from my previous conversations to answer my current question.
+
+Source 1 (Claude - "FastAPI CORS"):
+<chunk text>
+
+Source 2 (ChatGPT - "Pasta dinner"):
+<chunk text>
+
+Current question: <your question>
+```
+
+The match score is `1 - distance / 2`. That's the cosine similarity, because the embeddings are unit length.
+
 The popup shows "Indexed" once a conversation has stored chunks. A conversation that appears only through the sidebar list has a title but no messages until you open it with capture on.
 
 ---
@@ -168,12 +195,12 @@ When nothing has been indexed yet, or none of the requested conversations have s
 - Session list with platform filter, title search and a platform badge
 - Recover Context (3 chunks) and Need More Context (6 chunks), injected into the chat input box
 - Semantic search API across all conversations or a chosen set (`POST /retrieve` with `session_ids`, `GET /search`)
+- Multi-chat search in the popup: all or selected chats, 3/6/10 chunks, per-chunk include/exclude, optimized prompt preview with Copy and Inject
 
 ### Not done yet
-- Popup UI for searching across all or several conversations (the backend supports it; the popup still searches one conversation at a time)
 - Picking several conversations and choosing individual chunks in the popup
 - Gemini support
-- Clipboard fallback when injection fails
+- Automatic clipboard fallback when injection fails (Copy in the prompt preview works manually)
 - Detecting "limit reached" messages automatically
 - Download / landing website
 
@@ -182,7 +209,6 @@ When nothing has been indexed yet, or none of the requested conversations have s
 - On Claude the history sync reads only the sidebar entries currently loaded on the page. It doesn't scroll through the full history.
 
 ### Future work
-- Multi-chat popup: choose conversations, review chunks, build and preview a structured prompt
 - Gemini (`gemini.google.com`) support
 - Prompt engineering pipeline documentation
 - Export / delete a conversation's stored data from the popup
@@ -201,8 +227,8 @@ When nothing has been indexed yet, or none of the requested conversations have s
 |---|---|---|
 | `main` | Stable, working version | Active |
 | `feature/claude-support` | claude.ai capture, injection and platform-aware backend | Merged |
-| `feature/semantic-search` | Search across all or selected conversations | In review |
-| `feature/multi-chat` | Multi-conversation popup and prompt builder | Planned |
+| `feature/semantic-search` | Search across all or selected conversations | Merged |
+| `feature/multi-chat` | Multi-conversation popup and prompt builder | In review |
 | `feature/gemini-support` | gemini.google.com capture and injection | Planned |
 | `docs/prompt-engineering` | Prompt pipeline documentation | Planned |
 
@@ -223,7 +249,8 @@ Cheel-Chat/
     ├── manifest.json
     ├── content.js                 Capture + injection on chat pages
     ├── background.js              Relays messages to the backend
-    ├── popup.html / popup.js      Extension popup
+    ├── popup.html / popup.js      Extension popup (single-chat recover)
+    ├── multichat.js               Multi-chat search and prompt builder
     ├── icons/  fonts/
     └── README.md                  Original development plan
 ```

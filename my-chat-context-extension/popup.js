@@ -597,6 +597,32 @@ document.addEventListener(
 
 
         // ====================================================
+        // SHARE SESSIONS WITH THE MULTI-CHAT PANEL
+        // ====================================================
+
+        function publishSessions(
+            list,
+            error
+        ) {
+
+            window.dispatchEvent(
+                new CustomEvent(
+                    "cheelchat:sessions",
+                    {
+                        detail: {
+                            sessions:
+                                list.slice(),
+
+                            error:
+                                error
+                        }
+                    }
+                )
+            );
+        }
+
+
+        // ====================================================
         // LOAD SESSIONS FROM BACKEND
         // ====================================================
 
@@ -654,6 +680,12 @@ document.addEventListener(
                 applyFilters();
 
 
+                publishSessions(
+                    sessions,
+                    ""
+                );
+
+
                 console.log(
                     `[CheelChat] Loaded ${sessions.length} conversations.`
                 );
@@ -664,6 +696,12 @@ document.addEventListener(
                 console.error(
                     "[CheelChat] Failed to load sessions:",
                     error
+                );
+
+
+                publishSessions(
+                    [],
+                    "backend_unavailable"
                 );
 
 
@@ -1239,6 +1277,17 @@ document.addEventListener(
                 }
             );
         }
+
+
+        // ====================================================
+        // SHARED HELPERS FOR multichat.js
+        // ====================================================
+
+        window.CheelChat = {
+            BACKEND_URL,
+            getCurrentPromptFromTab,
+            injectIntoChat
+        };
 
 
         // ====================================================
