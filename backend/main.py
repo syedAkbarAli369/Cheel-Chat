@@ -31,12 +31,14 @@ class ChatPayload(BaseModel):
     content: str = ""
     title: str = ""
     message_key: str = ""
+    platform: str = ""
 
 
 class ConversationTitle(BaseModel):
     session_id: str
     title: str
     last_seen: str = ""
+    platform: str = ""
 
 
 class ConversationTitleBatch(BaseModel):
@@ -175,6 +177,36 @@ text_splitter = RecursiveCharacterTextSplitter(
 # SESSION NORMALIZATION
 # ============================================================
 
+SUPPORTED_PLATFORMS = (
+    "chatgpt",
+    "claude"
+)
+
+CLAUDE_CHAT_PREFIX = (
+    "https://claude.ai/chat/"
+)
+
+
+def normalize_platform(
+    platform,
+    session_id=""
+):
+
+    platform = str(
+        platform or ""
+    ).strip().lower()
+
+    if platform in SUPPORTED_PLATFORMS:
+        return platform
+
+    if "claude.ai/" in str(
+        session_id or ""
+    ):
+        return "claude"
+
+    return "chatgpt"
+
+
 def normalize_session_id(
     session_id
 ):
@@ -191,6 +223,23 @@ def normalize_session_id(
         .split("?", 1)[0]
         .split("#", 1)[0]
     )
+
+    if "claude.ai/chat/" in session_id:
+
+        conversation_id = (
+            session_id
+            .split("claude.ai/chat/", 1)[1]
+            .strip("/")
+        )
+
+        if conversation_id:
+
+            return (
+                CLAUDE_CHAT_PREFIX
+                + conversation_id
+            )
+
+        return session_id.rstrip("/")
 
     if "/c/" in session_id:
 
@@ -242,6 +291,11 @@ def normalize_session(
 
         session_data.setdefault(
             "last_seen",
+            ""
+        )
+
+        session_data.setdefault(
+            "platform",
             ""
         )
 
@@ -303,10 +357,16 @@ def _session_has_embeddings(
 
 def process_session(
     session_id,
-    messages
+    messages,
+    platform=""
 ):
 
     session_id = normalize_session_id(
+        session_id
+    )
+
+    platform = normalize_platform(
+        platform,
         session_id
     )
 
@@ -442,7 +502,7 @@ def process_session(
                     session_id,
 
                 "platform":
-                    "chatgpt",
+                    platform,
 
                 "chunk_index":
                     index,
@@ -498,6 +558,11 @@ async def ingest_chat(
         payload.content or ""
     ).strip()
 
+    platform = normalize_platform(
+        payload.platform,
+        session_id
+    )
+
 
     if not session_id:
 
@@ -537,8 +602,10 @@ async def ingest_chat(
         session_id
     ] = session
 
+    session["platform"] = platform
 
-    # Real ChatGPT title only.
+
+    # Real conversation title only.
     if title:
 
         session["title"] = title
@@ -642,7 +709,8 @@ async def ingest_chat(
 
         chunk_count = process_session(
             session_id,
-            session["messages"]
+            session["messages"],
+            platform
         )
 
 
@@ -665,7 +733,10 @@ async def ingest_chat(
             session.get(
                 "title",
                 ""
-            )
+            ),
+
+        "platform":
+            platform
     }
 
 
@@ -718,6 +789,12 @@ async def sync_titles(
 
         if existing is None:
             created += 1
+
+        session["platform"] = normalize_platform(
+            item.platform
+            or session.get("platform", ""),
+            session_id
+        )
 
 
         if (
@@ -888,6 +965,15 @@ async def get_sessions():
 
                 "message_count":
                     len(messages),
+
+                "platform":
+                    normalize_platform(
+                        session.get(
+                            "platform",
+                            ""
+                        ),
+                        session_id
+                    ),
 
                 "has_embeddings":
                     _session_has_embeddings(

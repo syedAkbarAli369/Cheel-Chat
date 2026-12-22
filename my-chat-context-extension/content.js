@@ -23,6 +23,832 @@ function log(...args) {
 
 
 // ============================================================
+// PLATFORM DETECTION
+// ============================================================
+
+function detectPlatform() {
+
+    const host =
+        String(
+            window.location.hostname || ""
+        ).toLowerCase();
+
+
+    if (host.includes("claude.ai")) {
+        return "claude";
+    }
+
+
+    // chatgpt.com, chat.openai.com and anything else
+    // keep the original behaviour.
+    return "chatgpt";
+
+}
+
+
+const PLATFORM =
+    detectPlatform();
+
+
+function isClaudePlatform() {
+
+    return PLATFORM === "claude";
+
+}
+
+
+// ============================================================
+// SECOND PLATFORM HELPERS
+//
+// Every helper here is wrapped in try/catch and is only
+// called from the second-platform branches, so the ChatGPT
+// flow never depends on it.
+// ============================================================
+
+const CLAUDE_CHAT_PREFIX =
+    "https://claude.ai/chat/";
+
+const CLAUDE_USER_SELECTOR =
+    '[data-testid="user-message"]';
+
+// Tried in order; the first selector that matches anything
+// is used, so nested matches are never counted twice.
+const CLAUDE_ASSISTANT_SELECTORS = [
+    ".font-claude-response",
+    ".font-claude-message",
+    '[data-cds="AssistantMessage"] [data-perf-reply-text]'
+];
+
+const CLAUDE_INPUT_SELECTOR =
+    "div.ProseMirror";
+
+// A reply is stored only after its text has stopped
+// changing for this long (it streams in piece by piece).
+const CLAUDE_STABLE_MS =
+    2000;
+
+const claudePendingReplies =
+    new Map();
+
+let claudeRecheckTimer =
+    null;
+
+
+function resetClaudeCaptureState() {
+
+    claudePendingReplies.clear();
+
+
+    if (claudeRecheckTimer) {
+
+        clearTimeout(
+            claudeRecheckTimer
+        );
+
+        claudeRecheckTimer =
+            null;
+
+    }
+
+}
+
+
+function hashText(
+    text
+) {
+
+    let hash =
+        5381;
+
+
+    const value =
+        String(text || "");
+
+
+    for (
+        let i = 0;
+        i < value.length;
+        i++
+    ) {
+
+        hash =
+            (
+                (hash << 5) +
+                hash +
+                value.charCodeAt(i)
+            ) | 0;
+
+    }
+
+
+    return (
+        hash >>> 0
+    ).toString(16);
+
+}
+
+
+function isElementVisible(
+    element
+) {
+
+    if (!element) {
+        return false;
+    }
+
+
+    const style =
+        window.getComputedStyle(
+            element
+        );
+
+
+    const rect =
+        element.getBoundingClientRect();
+
+
+    return (
+        style.display !== "none" &&
+        style.visibility !== "hidden" &&
+        rect.width > 0 &&
+        rect.height > 0
+    );
+
+}
+
+
+function findClaudeInput() {
+
+    try {
+
+        const editors =
+            document.querySelectorAll(
+                CLAUDE_INPUT_SELECTOR
+            );
+
+
+        for (
+            const editor of editors
+        ) {
+
+            if (
+                editor.isContentEditable &&
+                isElementVisible(editor)
+            ) {
+                return editor;
+            }
+
+        }
+
+
+        if (
+            editors.length > 0 &&
+            editors[0].isContentEditable
+        ) {
+            return editors[0];
+        }
+
+    } catch (error) {
+
+        log(
+            "Input lookup error:",
+            error
+        );
+
+    }
+
+
+    return null;
+
+}
+
+
+function getClaudeConversationIdFromHref(
+    href
+) {
+
+    const match =
+        String(href || "").match(
+            /\/chat\/([^/?#]+)/
+        );
+
+
+    return (
+        match &&
+        match[1]
+    ) || "";
+
+}
+
+
+function isGenericClaudeTitle(
+    title
+) {
+
+    const value =
+        String(title || "")
+            .trim()
+            .toLowerCase();
+
+
+    return (
+        !value ||
+        value === "claude"
+    );
+
+}
+
+
+function getClaudeLinkTitle(
+    link
+) {
+
+    if (!link) {
+        return "";
+    }
+
+
+    // Use the first non-empty line so badges or menu
+    // labels rendered inside the link are ignored.
+    const text =
+        String(
+            link.innerText ||
+            link.textContent ||
+            ""
+        )
+            .split("\n")
+            .map(
+                (line) =>
+                    cleanConversationTitle(line)
+            )
+            .find(Boolean) || "";
+
+
+    if (
+        text &&
+        !isGenericClaudeTitle(text)
+    ) {
+        return text;
+    }
+
+
+    const attrTitle =
+        cleanConversationTitle(
+            link.getAttribute("title") ||
+            link.getAttribute("aria-label") ||
+            ""
+        );
+
+
+    if (
+        attrTitle &&
+        !isGenericClaudeTitle(attrTitle)
+    ) {
+        return attrTitle;
+    }
+
+
+    return "";
+
+}
+
+
+function getClaudeDocumentTitle() {
+
+    const title =
+        cleanConversationTitle(
+            document.title || ""
+        )
+            .replace(
+                /\s*[-–—|]\s*Claude\s*$/i,
+                ""
+            )
+            .trim();
+
+
+    return isGenericClaudeTitle(title)
+        ? ""
+        : title;
+
+}
+
+
+function getClaudeConversationTitle() {
+
+    try {
+
+        const conversationId =
+            getCurrentConversationId();
+
+
+        if (!conversationId) {
+            return "";
+        }
+
+
+        const links =
+            document.querySelectorAll(
+                'a[href*="/chat/"]'
+            );
+
+
+        for (
+            const link of links
+        ) {
+
+            const id =
+                getClaudeConversationIdFromHref(
+                    link.getAttribute("href") || ""
+                );
+
+
+            if (id !== conversationId) {
+                continue;
+            }
+
+
+            const title =
+                getClaudeLinkTitle(
+                    link
+                );
+
+
+            if (title) {
+                return title;
+            }
+
+        }
+
+
+        return getClaudeDocumentTitle();
+
+    } catch (error) {
+
+        log(
+            "Title lookup error:",
+            error
+        );
+
+
+        return "";
+
+    }
+
+}
+
+
+function syncClaudeVisibleHistory() {
+
+    try {
+
+        const found =
+            new Map();
+
+
+        const links =
+            document.querySelectorAll(
+                'a[href*="/chat/"]'
+            );
+
+
+        links.forEach(
+            (link) => {
+
+                const id =
+                    getClaudeConversationIdFromHref(
+                        link.getAttribute("href") || ""
+                    );
+
+
+                if (
+                    !id ||
+                    found.has(id)
+                ) {
+                    return;
+                }
+
+
+                const title =
+                    getClaudeLinkTitle(
+                        link
+                    );
+
+
+                if (!title) {
+                    return;
+                }
+
+
+                found.set(
+                    id,
+                    {
+                        conversation_id:
+                            id,
+
+                        session_id:
+                            CLAUDE_CHAT_PREFIX + id,
+
+                        title:
+                            title,
+
+                        platform:
+                            "claude",
+
+                        sidebar_order:
+                            found.size
+                    }
+                );
+
+            }
+        );
+
+
+        const list =
+            Array.from(
+                found.values()
+            );
+
+
+        sendConversationTitles(
+            list
+        );
+
+
+        log(
+            `Sidebar synced: ${list.length} conversations.`
+        );
+
+    } catch (error) {
+
+        console.error(
+            "[CheelChat] Sidebar sync error:",
+            error
+        );
+
+    }
+
+}
+
+
+function findClaudeAssistantElements() {
+
+    for (
+        const selector of CLAUDE_ASSISTANT_SELECTORS
+    ) {
+
+        try {
+
+            const elements =
+                document.querySelectorAll(
+                    selector
+                );
+
+
+            if (elements.length > 0) {
+
+                return Array.from(
+                    elements
+                );
+
+            }
+
+        } catch (error) {
+
+            log(
+                "Selector error:",
+                selector,
+                error
+            );
+
+        }
+
+    }
+
+
+    return [];
+
+}
+
+
+function getClaudeMessageKey(
+    element,
+    role,
+    index,
+    content
+) {
+
+    const owner =
+        element.closest(
+            "[data-message-id]"
+        );
+
+
+    const domId =
+        owner
+            ? owner.getAttribute(
+                "data-message-id"
+            )
+            : "";
+
+
+    if (domId) {
+
+        return (
+            `${role}:${domId}`
+        );
+
+    }
+
+
+    return (
+        `${role}:${index}:${hashText(content)}`
+    );
+
+}
+
+
+function sendClaudeMessage(
+    sessionId,
+    element,
+    role,
+    index,
+    content
+) {
+
+    const key =
+        getClaudeMessageKey(
+            element,
+            role,
+            index,
+            content
+        );
+
+
+    if (
+        processedMessages.has(key)
+    ) {
+        return false;
+    }
+
+
+    processedMessages.add(
+        key
+    );
+
+
+    sendToBackground(
+        {
+            session_id:
+                sessionId,
+
+            title:
+                getConversationTitle(),
+
+            role:
+                role,
+
+            content:
+                content,
+
+            message_key:
+                key,
+
+            platform:
+                "claude"
+        }
+    );
+
+
+    return true;
+
+}
+
+
+function scheduleClaudeRecheck() {
+
+    if (claudeRecheckTimer) {
+        return;
+    }
+
+
+    claudeRecheckTimer =
+        setTimeout(
+            () => {
+
+                claudeRecheckTimer =
+                    null;
+
+                captureAllMessages();
+
+            },
+            CLAUDE_STABLE_MS + 150
+        );
+
+}
+
+
+function captureClaudeMessages(
+    sessionId
+) {
+
+    try {
+
+        const userElements =
+            Array.from(
+                document.querySelectorAll(
+                    CLAUDE_USER_SELECTOR
+                )
+            );
+
+
+        const assistantElements =
+            findClaudeAssistantElements();
+
+
+        log(
+            `Found ${userElements.length} user and ${assistantElements.length} assistant messages.`
+        );
+
+
+        if (
+            userElements.length === 0 &&
+            assistantElements.length === 0
+        ) {
+
+            const main =
+                document.querySelector("main");
+
+
+            log(
+                "No messages matched. DOM sample:",
+                main
+                    ? main.innerHTML.slice(0, 1500)
+                    : "(no <main> element)"
+            );
+
+        }
+
+
+        let newMessagesFound =
+            0;
+
+
+        userElements.forEach(
+            (
+                element,
+                index
+            ) => {
+
+                const content =
+                    (
+                        element.innerText ||
+                        element.textContent ||
+                        ""
+                    ).trim();
+
+
+                if (!content) {
+                    return;
+                }
+
+
+                if (
+                    sendClaudeMessage(
+                        sessionId,
+                        element,
+                        "user",
+                        index,
+                        content
+                    )
+                ) {
+                    newMessagesFound++;
+                }
+
+            }
+        );
+
+
+        const now =
+            Date.now();
+
+
+        let waiting =
+            false;
+
+
+        assistantElements.forEach(
+            (
+                element,
+                index
+            ) => {
+
+                const content =
+                    (
+                        element.innerText ||
+                        element.textContent ||
+                        ""
+                    ).trim();
+
+
+                if (!content) {
+                    return;
+                }
+
+
+                const pending =
+                    claudePendingReplies.get(
+                        index
+                    );
+
+
+                // Text still changing: remember it and look
+                // again once it has settled.
+                if (
+                    !pending ||
+                    pending.text !== content
+                ) {
+
+                    claudePendingReplies.set(
+                        index,
+                        {
+                            text:
+                                content,
+
+                            since:
+                                now
+                        }
+                    );
+
+
+                    waiting =
+                        true;
+
+
+                    return;
+
+                }
+
+
+                if (
+                    now - pending.since <
+                    CLAUDE_STABLE_MS
+                ) {
+
+                    waiting =
+                        true;
+
+
+                    return;
+
+                }
+
+
+                if (
+                    sendClaudeMessage(
+                        sessionId,
+                        element,
+                        "assistant",
+                        index,
+                        content
+                    )
+                ) {
+                    newMessagesFound++;
+                }
+
+            }
+        );
+
+
+        if (waiting) {
+
+            scheduleClaudeRecheck();
+
+        }
+
+
+        if (
+            newMessagesFound > 0
+        ) {
+
+            log(
+                `Captured ${newMessagesFound} new message(s).`
+            );
+
+        }
+
+    } catch (error) {
+
+        console.error(
+            "[CheelChat] Capture error:",
+            error
+        );
+
+    }
+
+}
+
+
+// ============================================================
 // STORAGE
 // ============================================================
 
@@ -101,7 +927,12 @@ function sendToBackground(
         chrome.runtime.sendMessage(
             {
                 type: "newMessage",
-                payload: payload
+                payload: {
+                    ...payload,
+                    platform:
+                        payload.platform ||
+                        PLATFORM
+                }
             },
             () => {
 
@@ -131,6 +962,19 @@ function sendToBackground(
 // ============================================================
 
 function findChatInput() {
+
+    if (isClaudePlatform()) {
+
+        const editor =
+            findClaudeInput();
+
+
+        if (editor) {
+            return editor;
+        }
+
+    }
+
 
     // --------------------------------------------------------
     // Preferred ChatGPT textarea
@@ -234,6 +1078,15 @@ function readInputText(
 // ============================================================
 
 function getCurrentConversationId() {
+
+    if (isClaudePlatform()) {
+
+        return getClaudeConversationIdFromHref(
+            window.location.pathname
+        );
+
+    }
+
 
     try {
 
@@ -447,8 +1300,15 @@ function getSidebarConversationTitle() {
 function getConversationTitle() {
 
     // IMPORTANT:
-    // ChatGPT sidebar is the source of truth.
+    // The sidebar is the source of truth.
     // We DO NOT use the first user message as a title.
+
+    if (isClaudePlatform()) {
+
+        return getClaudeConversationTitle();
+
+    }
+
 
     return getSidebarConversationTitle();
 
@@ -467,6 +1327,16 @@ function getCurrentSessionId() {
 
     if (!conversationId) {
         return "";
+    }
+
+
+    if (isClaudePlatform()) {
+
+        return (
+            CLAUDE_CHAT_PREFIX +
+            conversationId
+        );
+
     }
 
 
@@ -799,6 +1669,15 @@ function sendConversationTitles(
 // ============================================================
 
 async function syncAllChatGPTHistory() {
+
+    if (isClaudePlatform()) {
+
+        syncClaudeVisibleHistory();
+
+        return;
+
+    }
+
 
     if (
         historySyncRunning
@@ -1240,7 +2119,10 @@ function sendCurrentConversationTitle() {
                     sessionId,
 
                 title:
-                    title
+                    title,
+
+                platform:
+                    PLATFORM
             },
             () => {
 
@@ -1801,6 +2683,17 @@ async function captureAllMessages() {
         sendCurrentConversationTitle();
 
 
+        if (isClaudePlatform()) {
+
+            captureClaudeMessages(
+                sessionId
+            );
+
+            return;
+
+        }
+
+
         // ----------------------------------------------------
         // Find user messages
         // ----------------------------------------------------
@@ -2233,6 +3126,8 @@ setInterval(
 
             // Clear old conversation message IDs
             processedMessages.clear();
+
+            resetClaudeCaptureState();
 
 
             log(

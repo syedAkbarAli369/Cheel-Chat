@@ -321,6 +321,48 @@
     color:var(--text-faint);
   }
 
+  .platform-filter{
+    display:flex;
+    gap:6px;
+    margin-bottom:10px;
+  }
+
+  .platform-filter button{
+    flex:1;
+    padding:6px 8px;
+    font-size:11px;
+    font-weight:600;
+    color:var(--text-dim);
+    background:var(--card-soft);
+    border:1px solid var(--border);
+    border-radius:var(--radius-sm);
+    cursor:pointer;
+    transition:border-color 160ms ease, color 160ms ease;
+  }
+
+  .platform-filter button:hover{
+    border-color:var(--border-strong);
+  }
+
+  .platform-filter button.active{
+    color:var(--text);
+    border-color:var(--accent);
+    background:rgba(124,92,255,0.10);
+  }
+
+  .platform-badge{
+    display:inline-block;
+    margin-left:6px;
+    padding:1px 6px;
+    font-size:10px;
+    font-weight:600;
+    border-radius:999px;
+    color:var(--text);
+    background:rgba(124,92,255,0.16);
+    border:1px solid rgba(124,92,255,0.30);
+    vertical-align:middle;
+  }
+
   .select-arrow{
     position:absolute;
     right:13px;
@@ -584,6 +626,12 @@
         <input id="searchInput" type="text" placeholder="Search conversations…" autocomplete="off" />
       </div>
 
+      <div id="platformFilter" class="platform-filter" role="group" aria-label="Filter by platform">
+        <button type="button" class="active" data-platform="all">All</button>
+        <button type="button" data-platform="chatgpt">ChatGPT</button>
+        <button type="button" data-platform="claude">Claude</button>
+      </div>
+
       <div class="select-shell">
         <select id="sessionDropdown" aria-label="Select a previous conversation">
           <option value="">Loading conversations…</option>
@@ -600,7 +648,7 @@
 
     <!-- RECOVER CONTEXT CARD -->
     <section class="card">
-      <p class="helper-text">Type your question in ChatGPT, then recover relevant context here.</p>
+      <p class="helper-text">Type your question in ChatGPT or Claude, then recover relevant context here.</p>
 
       <button id="recoverBtn" class="btn btn-primary" type="button">✦ Recover Context</button>
 

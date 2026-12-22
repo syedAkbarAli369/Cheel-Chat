@@ -50,6 +50,11 @@ document.addEventListener(
                 "searchInput"
             );
 
+        const platformFilter =
+            document.getElementById(
+                "platformFilter"
+            );
+
         const sessionPreview =
             document.getElementById(
                 "sessionPreview"
@@ -85,6 +90,42 @@ document.addEventListener(
 
 
         let sessions = [];
+
+        let activePlatform = "all";
+
+
+        // ====================================================
+        // PLATFORM HELPERS
+        // ====================================================
+
+        const PLATFORM_LABELS = {
+            chatgpt: "ChatGPT",
+            claude: "Claude"
+        };
+
+
+        function getSessionPlatform(
+            session
+        ) {
+
+            const platform =
+                String(
+                    session?.platform || ""
+                ).toLowerCase();
+
+
+            if (PLATFORM_LABELS[platform]) {
+                return platform;
+            }
+
+
+            // Older backend responses have no platform field.
+            return String(
+                session?.session_id || ""
+            ).includes("claude.ai/")
+                ? "claude"
+                : "chatgpt";
+        }
 
 
         // ====================================================
@@ -529,6 +570,18 @@ document.addEventListener(
                         );
 
 
+                    // Platform tag for the second platform;
+                    // ChatGPT entries look exactly as before.
+                    if (
+                        getSessionPlatform(session) ===
+                        "claude"
+                    ) {
+
+                        option.textContent +=
+                            "  · Claude";
+                    }
+
+
                     // Full title on hover.
                     option.title =
                         session.title ||
@@ -598,9 +651,7 @@ document.addEventListener(
                 );
 
 
-                renderSessions(
-                    sessions
-                );
+                applyFilters();
 
 
                 console.log(
@@ -802,6 +853,75 @@ document.addEventListener(
 
 
         // ====================================================
+        // FILTERS (SEARCH + PLATFORM)
+        // ====================================================
+
+        function applyFilters() {
+
+            const search =
+                (
+                    searchInput?.value ||
+                    ""
+                )
+                    .trim()
+                    .toLowerCase();
+
+
+            const filtered =
+                sessions.filter(
+                    (
+                        session
+                    ) => {
+
+                        if (
+                            activePlatform !== "all" &&
+                            getSessionPlatform(session) !==
+                                activePlatform
+                        ) {
+                            return false;
+                        }
+
+
+                        if (!search) {
+                            return true;
+                        }
+
+
+                        const title =
+                            (
+                                session.title ||
+                                ""
+                            ).toLowerCase();
+
+
+                        return title.includes(
+                            search
+                        );
+                    }
+                );
+
+
+            renderSessions(
+                filtered
+            );
+
+
+            // Keep the preview in sync if the selected
+            // conversation was filtered out.
+            if (
+                sessionDropdown &&
+                !sessionDropdown.value &&
+                sessionPreview
+            ) {
+
+                sessionPreview.classList.remove(
+                    "show"
+                );
+            }
+        }
+
+
+        // ====================================================
         // SEARCH
         // ====================================================
 
@@ -809,47 +929,53 @@ document.addEventListener(
 
             searchInput.addEventListener(
                 "input",
-                () => {
-
-                    const search =
-                        searchInput.value
-                            .trim()
-                            .toLowerCase();
+                applyFilters
+            );
+        }
 
 
-                    if (!search) {
+        // ====================================================
+        // PLATFORM FILTER
+        // ====================================================
 
-                        renderSessions(
-                            sessions
+        if (platformFilter) {
+
+            platformFilter.addEventListener(
+                "click",
+                (event) => {
+
+                    const button =
+                        event.target.closest(
+                            "button[data-platform]"
                         );
 
+
+                    if (!button) {
                         return;
                     }
 
 
-                    const filtered =
-                        sessions.filter(
-                            (
-                                session
-                            ) => {
-
-                                const title =
-                                    (
-                                        session.title ||
-                                        ""
-                                    ).toLowerCase();
+                    activePlatform =
+                        button.dataset.platform ||
+                        "all";
 
 
-                                return title.includes(
-                                    search
+                    platformFilter
+                        .querySelectorAll(
+                            "button[data-platform]"
+                        )
+                        .forEach(
+                            (item) => {
+
+                                item.classList.toggle(
+                                    "active",
+                                    item === button
                                 );
                             }
                         );
 
 
-                    renderSessions(
-                        filtered
-                    );
+                    applyFilters();
                 }
             );
         }
@@ -908,6 +1034,27 @@ document.addEventListener(
                             cleanTitle(
                                 session.title
                             );
+
+
+                        const badge =
+                            document.createElement(
+                                "span"
+                            );
+
+
+                        badge.className =
+                            "platform-badge";
+
+
+                        badge.textContent =
+                            PLATFORM_LABELS[
+                                getSessionPlatform(session)
+                            ];
+
+
+                        previewTitle.appendChild(
+                            badge
+                        );
                     }
 
 
@@ -1189,7 +1336,7 @@ document.addEventListener(
             ) {
 
                 showResult(
-                    "Type your question in the ChatGPT input box first.",
+                    "Type your question in the chat input box first.",
                     "error"
                 );
 
@@ -1297,7 +1444,7 @@ document.addEventListener(
                 if (!injected) {
 
                     showResult(
-                        "Context was found, but ChatGPT's input box could not be updated. Try refreshing ChatGPT.",
+                        "Context was found, but the chat input box could not be updated. Try refreshing the page.",
                         "error"
                     );
 

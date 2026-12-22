@@ -75,7 +75,11 @@ chrome.runtime.onMessage.addListener(
                     "",
 
                 last_seen:
-                    new Date().toISOString()
+                    new Date().toISOString(),
+
+                platform:
+                    message.platform ||
+                    ""
             };
 
 
@@ -420,6 +424,10 @@ function syncToBackend(
 
                         message_key:
                             payload.message_key ||
+                            "",
+
+                        platform:
+                            payload.platform ||
                             ""
                     }
                 )
