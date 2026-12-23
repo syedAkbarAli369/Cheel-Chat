@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 import hashlib
 import json
 import os
@@ -40,6 +40,9 @@ class ConversationTitle(BaseModel):
     title: str
     last_seen: str = ""
     platform: str = ""
+    conversation_id: str = ""
+    # 0 = top of the sidebar (most recently active).
+    sidebar_order: Optional[int] = None
 
 
 class ConversationTitleBatch(BaseModel):
@@ -150,6 +153,23 @@ collection = (
 # EMBEDDING MODEL
 # ============================================================
 
+def get_embedding_dimension(model):
+
+    # Newer sentence-transformers renamed this method; the old
+    # name still works there but prints a deprecation warning.
+    for name in (
+        "get_embedding_dimension",
+        "get_sentence_embedding_dimension"
+    ):
+
+        method = getattr(model, name, None)
+
+        if callable(method):
+            return method()
+
+    return None
+
+
 print(
     "Loading embedding model..."
 )
@@ -164,7 +184,7 @@ print(
 
 print(
     "Embedding dimension:",
-    embedding_model.get_sentence_embedding_dimension()
+    get_embedding_dimension(embedding_model)
 )
 
 
@@ -671,6 +691,19 @@ async def ingest_chat(
 
                 exists = True
 
+                # Same message sent again with different text
+                # (for example a reply that was still streaming
+                # the first time): keep the newest text.
+                if message.get("content", "") != content:
+
+                    message["content"] = content
+
+                    message["timestamp"] = (
+                        datetime.now().isoformat()
+                    )
+
+                    message_added = True
+
                 break
 
 
@@ -759,6 +792,11 @@ async def sync_titles(
     updated = 0
     created = 0
 
+    # Newly discovered chats get timestamps spaced one second
+    # apart in sidebar order, so /sessions (newest first)
+    # matches the sidebar instead of the scan order.
+    batch_time = datetime.now()
+
 
     for item in batch.conversations:
 
@@ -794,6 +832,13 @@ async def sync_titles(
 
         if existing is None:
             created += 1
+
+        conversation_id = (
+            item.conversation_id or ""
+        ).strip()
+
+        if conversation_id:
+            session["conversation_id"] = conversation_id
 
         session["platform"] = normalize_platform(
             item.platform
@@ -848,9 +893,23 @@ async def sync_titles(
             "last_seen"
         ):
 
-            session["last_seen"] = (
-                datetime.now().isoformat()
-            )
+            order = item.sidebar_order
+
+            if (
+                isinstance(order, int)
+                and order >= 0
+            ):
+
+                session["last_seen"] = (
+                    batch_time
+                    - timedelta(seconds=order)
+                ).isoformat()
+
+            else:
+
+                session["last_seen"] = (
+                    batch_time.isoformat()
+                )
 
         # else: keep existing session["last_seen"] untouched.
 
@@ -942,9 +1001,18 @@ async def get_sessions():
             messages = []
 
 
-        # NEVER use the first user message
-        # as a title.
-        if not title:
+        # NEVER use the first user message as a title.
+        # Untitled chats are listed only when they have
+        # searchable chunks; the popup shows them as
+        # "Untitled conversation".
+        has_embeddings = _session_has_embeddings(
+            session_id
+        )
+
+        if (
+            not title
+            and not has_embeddings
+        ):
             continue
 
 
@@ -981,9 +1049,7 @@ async def get_sessions():
                     ),
 
                 "has_embeddings":
-                    _session_has_embeddings(
-                        session_id
-                    )
+                    has_embeddings
             }
         )
 
@@ -1391,7 +1457,7 @@ async def root():
             "sentence-transformers/all-MiniLM-L6-v2",
 
         "embedding_dimension":
-            embedding_model.get_sentence_embedding_dimension(),
+            get_embedding_dimension(embedding_model),
 
         "total_embeddings":
             collection.count()
@@ -1408,6 +1474,6 @@ if __name__ == "__main__":
 
     uvicorn.run(
         app,
-        host="0.0.0.0",
+        host="127.0.0.1",
         port=8000
     )

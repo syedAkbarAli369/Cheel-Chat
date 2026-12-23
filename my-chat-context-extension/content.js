@@ -93,10 +93,15 @@ const claudePendingReplies =
 let claudeRecheckTimer =
     null;
 
+const claudeLoggedSamples =
+    new Set();
+
 
 function resetClaudeCaptureState() {
 
     claudePendingReplies.clear();
+
+    claudeLoggedSamples.clear();
 
 
     if (claudeRecheckTimer) {
@@ -671,20 +676,42 @@ function captureClaudeMessages(
 
 
         if (
-            userElements.length === 0 &&
+            userElements.length === 0 ||
             assistantElements.length === 0
         ) {
 
-            const main =
-                document.querySelector("main");
+            const kind =
+                userElements.length === 0 &&
+                assistantElements.length === 0
+                    ? "messages"
+                    : userElements.length === 0
+                        ? "user messages"
+                        : "assistant messages";
 
 
-            log(
-                "No messages matched. DOM sample:",
-                main
-                    ? main.innerHTML.slice(0, 1500)
-                    : "(no <main> element)"
-            );
+            // One sample per kind per page keeps the console
+            // readable while the observer keeps firing.
+            if (
+                !claudeLoggedSamples.has(kind)
+            ) {
+
+                claudeLoggedSamples.add(
+                    kind
+                );
+
+
+                const main =
+                    document.querySelector("main");
+
+
+                log(
+                    `No ${kind} matched. DOM sample:`,
+                    main
+                        ? main.innerHTML.slice(0, 1500)
+                        : "(no <main> element)"
+                );
+
+            }
 
         }
 
@@ -1276,6 +1303,42 @@ function getSidebarConversationTitle() {
 
             }
 
+        }
+
+        // Fallbacks: the link's own text, then the tab title.
+        const linkText =
+            getSidebarTitle(
+                exactLink ||
+                document.querySelector(
+                    `a[href*="/c/${conversationId}"]`
+                )
+            );
+
+
+        if (
+            linkText &&
+            linkText.toLowerCase() !== "chatgpt"
+        ) {
+            return linkText;
+        }
+
+
+        const pageTitle =
+            cleanConversationTitle(
+                document.title || ""
+            )
+                .replace(
+                    /\s*[-–—|]\s*ChatGPT\s*$/i,
+                    ""
+                )
+                .trim();
+
+
+        if (
+            pageTitle &&
+            pageTitle.toLowerCase() !== "chatgpt"
+        ) {
+            return pageTitle;
         }
 
     } catch (error) {
@@ -2077,6 +2140,19 @@ async function syncAllChatGPTHistory() {
 // SEND CURRENT CONVERSATION TITLE
 // ============================================================
 
+async function sendCurrentConversationTitleIfEnabled() {
+
+    if (
+        await isExtensionEnabled()
+    ) {
+
+        sendCurrentConversationTitle();
+
+    }
+
+}
+
+
 function sendCurrentConversationTitle() {
 
     const conversationId =
@@ -2270,7 +2346,10 @@ function setInputText(
         );
 
 
-        return true;
+        return inputContainsText(
+            input,
+            text
+        );
 
     }
 
@@ -2361,12 +2440,64 @@ function setInputText(
         );
 
 
-        return true;
+        return inputContainsText(
+            input,
+            text
+        );
 
     }
 
 
     return false;
+
+}
+
+
+// ============================================================
+// VERIFY INJECTED TEXT
+//
+// Success is reported only when the input box really holds
+// the start of the inserted text.
+// ============================================================
+
+function inputContainsText(
+    input,
+    text
+) {
+
+    const normalize =
+        (value) =>
+            String(value || "")
+                .replace(/\s+/g, " ")
+                .trim();
+
+
+    const probe =
+        normalize(text)
+            .slice(0, 40);
+
+
+    if (!probe) {
+        return true;
+    }
+
+
+    const found =
+        normalize(
+            readInputText(input)
+        ).includes(probe);
+
+
+    if (!found) {
+
+        log(
+            "Injected text could not be verified in the input box."
+        );
+
+    }
+
+
+    return found;
 
 }
 
@@ -2468,7 +2599,25 @@ chrome.runtime.onMessage.addListener(
             "syncHistory"
         ) {
 
-            syncAllChatGPTHistory()
+            isExtensionEnabled()
+                .then(
+                    (enabled) => {
+
+                        if (!enabled) {
+
+                            log(
+                                "Capture is OFF: sidebar sync skipped."
+                            );
+
+                            return "disabled";
+
+                        }
+
+
+                        return syncAllChatGPTHistory();
+
+                    }
+                )
                 .then(
                     () => {
 
@@ -2637,6 +2786,90 @@ function getStableMessageKey(
 
 
 // ============================================================
+// CHATGPT REPLY STABILITY
+// ============================================================
+
+const CHATGPT_STABLE_MS =
+    2000;
+
+// key -> { text, since } for replies that may still be streaming
+const chatgptPendingReplies =
+    new Map();
+
+// key -> text last sent to the backend
+const chatgptSentReplies =
+    new Map();
+
+let chatgptRecheckTimer =
+    null;
+
+
+function resetChatGPTCaptureState() {
+
+    chatgptPendingReplies.clear();
+
+    chatgptSentReplies.clear();
+
+
+    if (chatgptRecheckTimer) {
+
+        clearTimeout(
+            chatgptRecheckTimer
+        );
+
+        chatgptRecheckTimer =
+            null;
+
+    }
+
+}
+
+
+function scheduleChatGPTRecheck() {
+
+    if (chatgptRecheckTimer) {
+        return;
+    }
+
+
+    chatgptRecheckTimer =
+        setTimeout(
+            () => {
+
+                chatgptRecheckTimer =
+                    null;
+
+                captureAllMessages();
+
+            },
+            CHATGPT_STABLE_MS + 150
+        );
+
+}
+
+
+// "user:<data-message-id>" / "assistant:<data-message-id>",
+// or "" when the page gives no id (the backend then falls back
+// to its own content-based key).
+function getChatGPTMessageKey(
+    element,
+    role
+) {
+
+    const domId =
+        element.getAttribute(
+            "data-message-id"
+        );
+
+
+    return domId
+        ? `${role}:${domId}`
+        : "";
+
+}
+
+
+// ============================================================
 // CAPTURE CHAT MESSAGES
 // ============================================================
 
@@ -2782,7 +3015,13 @@ async function captureAllMessages() {
                             "user",
 
                         content:
-                            content
+                            content,
+
+                        message_key:
+                            getChatGPTMessageKey(
+                                element,
+                                "user"
+                            )
                     }
                 );
 
@@ -2792,7 +3031,21 @@ async function captureAllMessages() {
 
         // ====================================================
         // ASSISTANT MESSAGES
+        //
+        // Replies stream in. A reply is sent only after its
+        // text has stayed the same for CHATGPT_STABLE_MS. If a
+        // reply that was already sent changes again (for
+        // example it is regenerated), it is re-sent with the
+        // same message_key and the backend replaces the text.
         // ====================================================
+
+        const now =
+            Date.now();
+
+
+        let waiting =
+            false;
+
 
         assistantElements.forEach(
             (
@@ -2813,24 +3066,71 @@ async function captureAllMessages() {
                 }
 
 
-                const id =
-                    getStableMessageKey(
+                const key =
+                    getChatGPTMessageKey(
                         element,
-                        "assistant",
-                        index,
-                        content
+                        "assistant"
+                    ) ||
+                    `assistant:${index}`;
+
+
+                const pending =
+                    chatgptPendingReplies.get(
+                        key
                     );
 
 
                 if (
-                    processedMessages.has(id)
+                    !pending ||
+                    pending.text !== content
+                ) {
+
+                    chatgptPendingReplies.set(
+                        key,
+                        {
+                            text:
+                                content,
+
+                            since:
+                                now
+                        }
+                    );
+
+
+                    waiting =
+                        true;
+
+
+                    return;
+
+                }
+
+
+                if (
+                    now - pending.since <
+                    CHATGPT_STABLE_MS
+                ) {
+
+                    waiting =
+                        true;
+
+
+                    return;
+
+                }
+
+
+                if (
+                    chatgptSentReplies.get(key) ===
+                    content
                 ) {
                     return;
                 }
 
 
-                processedMessages.add(
-                    id
+                chatgptSentReplies.set(
+                    key,
+                    content
                 );
 
 
@@ -2849,12 +3149,22 @@ async function captureAllMessages() {
                             "assistant",
 
                         content:
-                            content
+                            content,
+
+                        message_key:
+                            key
                     }
                 );
 
             }
         );
+
+
+        if (waiting) {
+
+            scheduleChatGPTRecheck();
+
+        }
 
 
         if (
@@ -3004,14 +3314,14 @@ function setupObserver() {
 
 
     // --------------------------------------------------------
-    // Send current title.
+    // Send current title (only while capture is ON).
     //
     // IMPORTANT:
     // We intentionally DO NOT call
     // syncAllChatGPTHistory() here.
     // --------------------------------------------------------
 
-    sendCurrentConversationTitle();
+    sendCurrentConversationTitleIfEnabled();
 
 
     // --------------------------------------------------------
@@ -3129,14 +3439,17 @@ setInterval(
 
             resetClaudeCaptureState();
 
+            resetChatGPTCaptureState();
+
 
             log(
                 "New ChatGPT conversation detected."
             );
 
 
-            // Send title for the new conversation.
-            sendCurrentConversationTitle();
+            // Send title for the new conversation
+            // (only while capture is ON).
+            sendCurrentConversationTitleIfEnabled();
 
 
             // IMPORTANT:

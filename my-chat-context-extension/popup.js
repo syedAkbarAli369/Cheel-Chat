@@ -359,22 +359,13 @@ document.addEventListener(
                                 },
                                 () => {
 
+                                    // content.js listens to the
+                                    // storage change directly.
                                     updateUI(
                                         newState,
                                         parseInt(
                                             msgCount?.textContent
                                         ) || 0
-                                    );
-
-
-                                    chrome.runtime.sendMessage(
-                                        {
-                                            type:
-                                                "toggle",
-
-                                            enabled:
-                                                newState
-                                        }
                                     );
                                 }
                             );
@@ -835,6 +826,20 @@ document.addEventListener(
         }
 
 
+        function wait(
+            ms
+        ) {
+
+            return new Promise(
+                (resolve) =>
+                    setTimeout(
+                        resolve,
+                        ms
+                    )
+            );
+        }
+
+
         // ====================================================
         // INITIAL HISTORY LOAD
         // ====================================================
@@ -863,19 +868,32 @@ document.addEventListener(
                 );
 
 
-                // Give the background request a moment
-                // to reach FastAPI.
-                await new Promise(
-                    (resolve) =>
-                        setTimeout(
-                            resolve,
-                            500
-                        )
+                // The titles travel content.js -> background
+                // -> FastAPI. Reload once shortly after, and
+                // again later if nothing new had arrived yet.
+                const countBefore =
+                    sessions.length;
+
+
+                await wait(
+                    900
                 );
 
 
-                // Load the newly synced conversations.
                 await loadSessions();
+
+
+                if (
+                    sessions.length === countBefore
+                ) {
+
+                    await wait(
+                        2000
+                    );
+
+
+                    await loadSessions();
+                }
 
 
             } finally {
@@ -1130,6 +1148,20 @@ document.addEventListener(
         // GET CURRENT PROMPT
         // ====================================================
 
+        // Set when the chat tab did not answer, for example
+        // because it was open before the extension was loaded.
+        let lastTabError =
+            "";
+
+
+        function tabNeedsRefresh() {
+
+            return /Receiving end does not exist|Could not establish connection/i.test(
+                lastTabError
+            );
+        }
+
+
         function getCurrentPromptFromTab() {
 
             return new Promise(
@@ -1176,12 +1208,21 @@ document.addEventListener(
                                         chrome.runtime.lastError
                                     ) {
 
+                                        lastTabError =
+                                            chrome.runtime.lastError.message ||
+                                            "unknown";
+
+
                                         resolve(
                                             ""
                                         );
 
                                         return;
                                     }
+
+
+                                    lastTabError =
+                                        "";
 
 
                                     resolve(
@@ -1286,7 +1327,10 @@ document.addEventListener(
         window.CheelChat = {
             BACKEND_URL,
             getCurrentPromptFromTab,
-            injectIntoChat
+            injectIntoChat,
+            tabNeedsRefresh,
+            reloadSessions:
+                () => loadSessions()
         };
 
 
@@ -1386,7 +1430,9 @@ document.addEventListener(
             ) {
 
                 showResult(
-                    "Type your question in the chat input box first.",
+                    tabNeedsRefresh()
+                        ? "Refresh the chat tab (F5) and try again."
+                        : "Type your question in the chat input box first.",
                     "error"
                 );
 

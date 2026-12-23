@@ -38,6 +38,9 @@
         scope: "all",
         selectedIds: new Set(),
         lastQuery: "",
+        // Question taken when the search ran: the chat-box
+        // text if there was any, otherwise the search text.
+        question: "",
         results: [],
         // Keys of chunks the user unticked.
         excluded: new Set(),
@@ -777,6 +780,18 @@
     }
 
 
+    // A chat box that already holds a prompt built by CheelChat
+    // must never be re-used as the "current question".
+    function looksLikeInjectedPrompt(
+        text
+    ) {
+
+        return /^Use the following relevant context from (my previous conversations|the selected previous conversation)/i.test(
+            String(text || "").trim()
+        );
+    }
+
+
     async function resolveQuestion() {
 
         const typed =
@@ -785,10 +800,19 @@
             ).trim();
 
 
-        // The chat box is replaced on inject, so fall back to
-        // the search text when nothing is typed there.
+        // A fresh question typed after the search wins.
+        // Otherwise use the question captured when the search
+        // ran (the chat box may now hold an injected prompt).
+        if (
+            typed &&
+            !looksLikeInjectedPrompt(typed)
+        ) {
+            return typed;
+        }
+
+
         return (
-            typed ||
+            state.question ||
             state.lastQuery
         );
     }
@@ -853,12 +877,25 @@
             ).trim();
 
 
+        let chatBoxText =
+            String(
+                await getPrompt() || ""
+            ).trim();
+
+
+        if (
+            looksLikeInjectedPrompt(
+                chatBoxText
+            )
+        ) {
+            chatBoxText = "";
+        }
+
+
         if (!query) {
 
             query =
-                String(
-                    await getPrompt() || ""
-                ).trim();
+                chatBoxText;
         }
 
 
@@ -982,6 +1019,11 @@
                 query;
 
 
+            state.question =
+                chatBoxText ||
+                query;
+
+
             state.results =
                 Array.isArray(
                     data.results
@@ -1084,7 +1126,9 @@
             } else {
 
                 showStatus(
-                    "Could not reach the chat input box. Open a ChatGPT or Claude tab and refresh it, or use Copy.",
+                    window.CheelChat?.tabNeedsRefresh?.()
+                        ? "Refresh the chat tab (F5) and try again, or use Copy."
+                        : "Could not reach the chat input box. Open a ChatGPT or Claude tab and refresh it, or use Copy.",
                     "error"
                 );
             }
@@ -1317,6 +1361,19 @@
                         setScope(
                             button.dataset.scope
                         );
+
+
+                        // Refresh the list so a backend that was
+                        // down earlier is picked up again.
+                        if (
+                            button.dataset.scope === "selected" &&
+                            window.CheelChat?.reloadSessions
+                        ) {
+
+                            hideStatus();
+
+                            window.CheelChat.reloadSessions();
+                        }
                     }
                 }
             );

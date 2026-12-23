@@ -40,7 +40,7 @@ This document explains how CheelChat turns a question into a structured prompt b
 
 Retrieval only works on what was indexed first, so here is the indexing side in brief:
 
-1. `content.js` captures each user and assistant message on the chat page. On Claude, replies are stored only once they have finished streaming. ChatGPT doesn't do this yet; see the known issues in the README.
+1. `content.js` captures each user and assistant message on the chat page. Replies are stored only once their text has stopped changing for 2 seconds (they stream in). If a stored reply changes later, it is re-sent with the same message key and the backend replaces the old text instead of adding a copy.
 2. `POST /ingest` saves the message and rebuilds that conversation's text as `User: …` / `Assistant: …` turns.
 3. The text is split with `RecursiveCharacterTextSplitter` into chunks of **500 characters** with **50 characters of overlap**. The overlap keeps a sentence that falls on a boundary readable in at least one chunk.
 4. Each chunk is embedded with **all-MiniLM-L6-v2** and stored in ChromaDB with metadata: `session_id`, `platform`, `chunk_index`, `timestamp`.

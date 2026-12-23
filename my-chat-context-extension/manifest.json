@@ -4,15 +4,15 @@
   "version": "0.1.0",
   "description": "Never lose your AI chat context again",
   "permissions": [
-    "activeTab",
     "storage",
-    "scripting"
+    "alarms"
   ],
   "host_permissions": [
     "https://chat.openai.com/*",
     "https://chatgpt.com/*",
     "https://claude.ai/*",
-    "http://localhost:8000/*"
+    "http://localhost:8000/*",
+    "http://127.0.0.1:8000/*"
   ],
   "background": {
     "service_worker": "background.js"

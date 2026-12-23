@@ -66,7 +66,7 @@ CheelChat doesn't paste a whole old conversation. It uses retrieval (RAG): the o
 ## Prerequisites
 
 - **Google Chrome**, or another Chromium browser that supports Manifest V3 extensions
-- **Python 3.10 or newer**, with `pip`
+- **Python 3.11 or 3.12**, with `pip`. The pinned versions in `requirements.txt` were installed and run successfully on Python 3.12.3. Python 3.13+ may not have ready-made packages for every dependency yet.
 - About **1–2 GB of disk** for Python packages (PyTorch is pulled in by `sentence-transformers`)
 - An internet connection **for the first run only**, to download the embedding model (cached after that)
 
@@ -86,7 +86,7 @@ cd backend
 python main.py
 ```
 
-You should see `Embedding model loaded.` and Uvicorn running on port 8000. Check it at <http://127.0.0.1:8000/>.
+You should see `Embedding model loaded.` and `Uvicorn running on http://127.0.0.1:8000`. Check it at <http://127.0.0.1:8000/>. The server only accepts connections from your own computer.
 
 To check search without touching your stored data, run `python test_semantic_search.py` from `backend/`. It uses a temporary in-memory collection.
 
@@ -104,7 +104,7 @@ After editing extension files, click the reload icon on the extension card and r
 ## Usage
 
 1. Start the backend (`python main.py` in `backend/`).
-2. Click the CheelChat icon and press **Turn ON**. Capture is **off** by default.
+2. Click the CheelChat icon and press **Turn ON**. Capture is **off** by default. While it's off, nothing is sent from the chat pages at all, including messages and sidebar titles.
 3. Chat on chatgpt.com or claude.ai as usual. The **Messages captured** counter goes up.
 4. Later, open a new chat and **type your question** in the chat input box. Don't send it yet.
 5. Open the popup. Filter by **All / ChatGPT / Claude** or search by title, then pick the old conversation.
@@ -177,6 +177,7 @@ When nothing has been indexed yet, or none of the requested conversations have s
 | Popup says **Backend unavailable** | Start the backend: `cd backend` then `python main.py`. Check <http://127.0.0.1:8000/>. |
 | `Address already in use` on port 8000 | Another process holds the port. Close it, or stop the older backend window. |
 | First start is slow | The embedding model is downloading. Later starts use the cache. |
+| Backend was stopped while chatting | Nothing is lost. Messages wait in the extension's outbox and are delivered in order once the backend is running again. Retries happen every minute, and whenever a new message is captured. |
 | Counter stays at 0 | Make sure the popup says **ON**, then refresh the chat tab. Check the tab's DevTools console for `[CheelChat]` logs. |
 | Conversation missing from the list | Only conversations with a title are listed. Open the conversation once with capture on, or open the popup while the chat sidebar is visible. |
 | "Not indexed yet" | The conversation has a title but no captured messages. Open it with capture on and wait a few seconds. |
@@ -191,7 +192,8 @@ When nothing has been indexed yet, or none of the requested conversations have s
 
 ### What works
 - Capture on **chatgpt.com** and **claude.ai**, with per-platform session IDs and deduplication
-- Waiting for Claude replies to finish streaming before storing them
+- Waiting for replies to finish streaming before storing them (ChatGPT and Claude). A reply that changes after it was stored is updated, not duplicated.
+- Offline outbox: if the backend is down, captured messages are queued and delivered later in the original order
 - Conversation titles from the sidebar (with a page-title fallback on Claude)
 - Local chunking (500 / 50), embedding (`all-MiniLM-L6-v2`) and ChromaDB storage tagged with `platform`
 - Session list with platform filter, title search and a platform badge
@@ -207,12 +209,12 @@ When nothing has been indexed yet, or none of the requested conversations have s
 - Download / landing website
 
 ### Known issues
-- On ChatGPT a reply can be captured while it is still streaming, which stores a partial copy alongside the final one. Claude capture already waits for replies to finish; the same approach should be applied to ChatGPT.
 - On Claude the history sync reads only the sidebar entries currently loaded on the page. It doesn't scroll through the full history.
 
 ### Future work
 - Gemini (`gemini.google.com`) support: verify the fallback selectors on the live site, run the manual checklist from `feature/gemini-support`, then merge
-- Apply the "wait until the reply stops changing" capture to ChatGPT, to fix partial-reply duplicates
+- Tighten CORS on the backend to the extension's own origin
+- Show the popup's message counter from the backend (`/sessions`) instead of the extension's local copy
 - Export / delete a conversation's stored data from the popup
 
 ---
