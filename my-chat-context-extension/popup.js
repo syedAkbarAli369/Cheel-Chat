@@ -786,7 +786,12 @@ document.addEventListener(
                                         chrome.runtime.lastError
                                     ) {
 
-                                        console.warn(
+                                        // Expected on tabs where
+                                        // content.js is not running:
+                                        // not a chat page, or a chat
+                                        // tab opened before the
+                                        // extension was (re)loaded.
+                                        console.log(
                                             "[CheelChat] Could not trigger history scan:",
                                             chrome.runtime.lastError.message
                                         );
@@ -796,6 +801,11 @@ document.addEventListener(
                                             {
                                                 status:
                                                     "content_script_unavailable",
+
+                                                chat_tab:
+                                                    isChatTabUrl(
+                                                        tab.url
+                                                    ),
 
                                                 count:
                                                     0
@@ -822,6 +832,17 @@ document.addEventListener(
                         }
                     );
                 }
+            );
+        }
+
+
+        // Pages where content.js runs (see manifest.json).
+        function isChatTabUrl(
+            url
+        ) {
+
+            return /^https:\/\/(chat\.openai\.com|chatgpt\.com|claude\.ai)\//.test(
+                url || ""
             );
         }
 
@@ -866,6 +887,20 @@ document.addEventListener(
                     "[CheelChat] History scan result:",
                     scanResult
                 );
+
+
+                if (
+                    scanResult.status ===
+                    "content_script_unavailable"
+                ) {
+
+                    showResult(
+                        scanResult.chat_tab
+                            ? "CheelChat is not running in this tab yet. Press F5 on the chat tab, then open this popup again."
+                            : "Open a ChatGPT or Claude chat in this tab to capture messages.",
+                        "error"
+                    );
+                }
 
 
                 // The titles travel content.js -> background
