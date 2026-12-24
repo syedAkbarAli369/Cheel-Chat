@@ -2870,6 +2870,147 @@ function getChatGPTMessageKey(
 
 
 // ============================================================
+// CHATGPT MESSAGE ELEMENTS
+//
+// The first selector is the older ChatGPT layout (with
+// data-message-author-role and data-message-id). The others
+// are the current layout, where turns have no message id.
+// The first selector that matches anything is used.
+// ============================================================
+
+const CHATGPT_MESSAGE_SELECTORS = {
+
+    user: [
+        'div[data-message-author-role="user"]',
+        'div[data-user-message-bubble="true"]'
+    ],
+
+    assistant: [
+        'div[data-message-author-role="assistant"]',
+        'div[data-markdown-text-style="assistant-message"]',
+        'div[data-chatgpt-assistant-response]',
+        'div[data-turn-response="answer"]'
+    ]
+
+};
+
+
+function findChatGPTMessages(
+    role
+) {
+
+    const selectors =
+        CHATGPT_MESSAGE_SELECTORS[role] ||
+        [];
+
+
+    for (const selector of selectors) {
+
+        try {
+
+            const found =
+                document.querySelectorAll(
+                    selector
+                );
+
+
+            if (found.length) {
+                return Array.from(found);
+            }
+
+        } catch (error) {
+
+            log(
+                "Selector failed:",
+                selector,
+                error
+            );
+
+        }
+
+    }
+
+
+    return [];
+
+}
+
+
+function readChatGPTText(
+    element
+) {
+
+    return (
+        element.innerText ||
+        element.textContent ||
+        ""
+    )
+        .trim()
+        .replace(
+            /^(You said|ChatGPT said):?\s*/i,
+            ""
+        )
+        .trim();
+
+}
+
+
+// Key for a reply when the page gives no message id: the
+// question it answers (the nearest user message before it).
+// A regenerated reply keeps the same key, so the backend
+// replaces the old text instead of adding a copy.
+function getChatGPTReplyKey(
+    element
+) {
+
+    const bubbles =
+        document.querySelectorAll(
+            'div[data-user-message-bubble="true"], div[data-message-author-role="user"]'
+        );
+
+
+    let question =
+        null;
+
+
+    bubbles.forEach(
+        (bubble) => {
+
+            if (
+                bubble.compareDocumentPosition(
+                    element
+                ) &
+                Node.DOCUMENT_POSITION_FOLLOWING
+            ) {
+
+                question =
+                    bubble;
+
+            }
+
+        }
+    );
+
+
+    if (!question) {
+        return "";
+    }
+
+
+    const text =
+        readChatGPTText(
+            question
+        );
+
+
+    return text
+        ? `assistant:after:${hashText(text)}`
+        : "";
+
+}
+
+
+// ============================================================
 // CAPTURE CHAT MESSAGES
 // ============================================================
 
@@ -2932,8 +3073,8 @@ async function captureAllMessages() {
         // ----------------------------------------------------
 
         const userElements =
-            document.querySelectorAll(
-                'div[data-message-author-role="user"]'
+            findChatGPTMessages(
+                "user"
             );
 
 
@@ -2942,8 +3083,8 @@ async function captureAllMessages() {
         // ----------------------------------------------------
 
         const assistantElements =
-            document.querySelectorAll(
-                'div[data-message-author-role="assistant"]'
+            findChatGPTMessages(
+                "assistant"
             );
 
 
@@ -2967,11 +3108,9 @@ async function captureAllMessages() {
             ) => {
 
                 const content =
-                    (
-                        element.innerText ||
-                        element.textContent ||
-                        ""
-                    ).trim();
+                    readChatGPTText(
+                        element
+                    );
 
 
                 if (!content) {
@@ -2979,13 +3118,16 @@ async function captureAllMessages() {
                 }
 
 
+                // Without a message id (current layout) the
+                // text itself identifies the message; the list
+                // index moves as ChatGPT renders turns in and
+                // out while scrolling.
                 const id =
-                    getStableMessageKey(
+                    getChatGPTMessageKey(
                         element,
-                        "user",
-                        index,
-                        content
-                    );
+                        "user"
+                    ) ||
+                    `user:${hashText(content)}`;
 
 
                 if (
@@ -3054,11 +3196,9 @@ async function captureAllMessages() {
             ) => {
 
                 const content =
-                    (
-                        element.innerText ||
-                        element.textContent ||
-                        ""
-                    ).trim();
+                    readChatGPTText(
+                        element
+                    );
 
 
                 if (!content) {
@@ -3071,7 +3211,16 @@ async function captureAllMessages() {
                         element,
                         "assistant"
                     ) ||
-                    `assistant:${index}`;
+                    getChatGPTReplyKey(
+                        element
+                    );
+
+
+                // The question this reply answers is not on
+                // screen yet; capture it on a later pass.
+                if (!key) {
+                    return;
+                }
 
 
                 const pending =
